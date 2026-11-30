@@ -4,8 +4,31 @@ import {
   newId, APPARATUS, BODY_GROUPS, exerciseGroups, withGroups, usageCounts, searchExercises, commonExercises, swapOptions, learnAlternative,
   PILATES_REGIONS, PILATES_POSTURES, PILATES_FOCUS, PILATES_STABILITY, PILATES_MOBILITY, PILATES_LIST_KEYS, PILATES_LEVELS, cleanPilatesTags, pilatesTagText, filterPilates, pilatesSteps,
   STRENGTH_PATTERNS, PLANE_PATTERNS, STRENGTH_PLANES, STRENGTH_SIDES, MUSCLES, cleanStrengthTags, strengthTagText, filterStrength,
+  sameNameExercise,
 } from './core.js';
 import { handoutSheet, importHandoutSheet } from './handout.js';
+import { me as signedIn, team } from './team.js';
+
+/*
+ * The shared library (2026-11-27): once colleagues sign in, an exercise someone else made says whose it is, and
+ * 同事的動作 lists the colleagues' exercises to pick and import. Before colleagues none of this shows.
+ */
+function staffName(id) {
+  return team().find((p) => p.id === id)?.name || '同事';
+}
+
+/** '王老師的' for an exercise a colleague made, '' for one's own, built-in and handout ones (and before colleagues). */
+function makerText(exercise) {
+  const who = signedIn();
+  if (!who) return '';
+  const { owner } = store.exerciseMaker(exercise.id);
+  return owner && owner !== who.id ? `${staffName(owner)}的` : '';
+}
+
+function hasColleagues() {
+  const who = signedIn();
+  return !!who && team().some((p) => p.id !== who.id);
+}
 
 function byKind(kind) {
   return store.all('exercises')
@@ -24,10 +47,13 @@ function groupsOf(items, kind) {
 }
 
 /** A name with its classification underneath, so similar Pilates names can be told apart. */
-function exerciseLabel(exercise, prefix = '') {
+function exerciseLabel(exercise, prefix = '', { maker = true } = {}) {
   // The apparatus comes first, because the same name exists on several (Beats on Reformer and on Chair).
-  const tags = exercise.kind === 'pilates' ? [exercise.group, pilatesTagText(exercise.tags)].filter(Boolean).join('・') : strengthTagText(exercise.tags) || '未分類';
-  return [h('span', { class: 'pick-name' }, `${prefix}${exercise.name}`), tags && h('small', { class: 'pick-tags' }, tags)];
+  const kindTags = exercise.kind === 'pilates' ? [exercise.group, pilatesTagText(exercise.tags)].filter(Boolean).join('・') : strengthTagText(exercise.tags) || '未分類';
+  // Whose it is, so two exercises of the same name (one's own and an imported one) can be told apart.
+  const whose = maker && makerText(exercise);
+  return [h('span', { class: 'pick-name' }, `${prefix}${exercise.name}`),
+    h('small', { class: 'pick-tags' }, kindTags, whose && h('span', { class: 'pick-maker' }, `・${whose}`))];
 }
 
 // How the Pilates filters are laid out, so the right chip is found in a second (docs/設計規範.md B-15):
@@ -449,37 +475,88 @@ function tagEditor(exercise) {
   };
 }
 
-function editSheet(exercise) {
+const OWN_FIELD_NAMES = { name: '名稱', group: '器材', groups: '部位', tags: '分類' };
+
+/**
+ * Whose an exercise is, said once above the edit rows once colleagues share the library (2026-11-27): a teacher's
+ * change of someone else's exercise is theirs alone (with a way back to the shared one); an admin's reaches everyone.
+ */
+function ownershipNote(exercise, close, onDone) {
+  const who = signedIn();
+  if (!who) return null;
+  const { owner, source, editedBy } = store.exerciseMaker(exercise.id);
+  const editable = store.mayEditSharedExercise(exercise.id);
+  const whose = owner ? `${staffName(owner)}建的動作` : source === 'handout' ? '講義的動作' : '內建動作';
+  const lastEdit = editedBy && editedBy !== owner && editedBy !== who.id ? `最後由${staffName(editedBy)}改過。` : '';
+  if (owner === who.id) return lastEdit ? h('p', { class: 'stepper-label' }, lastEdit) : null;
+  if (editable) return h('p', { class: 'stepper-label' }, `${whose}。你是管理者，改了大家都會跟著變。${lastEdit}`);
+  const changed = store.ownChangedFields(exercise.id);
+  const by = owner ? staffName(owner) : '管理者';
+  const back = owner ? `${by}的` : '原本的';
+  return h('div', { class: 'stack-sm' },
+    h('p', { class: 'stepper-label' }, `${whose}。你改的名稱和分類只改你自己的；${by}之後改了別的地方，你這邊也會跟著變。${lastEdit}`),
+    changed.length > 0 && h('div', { class: 'row-between own-changes' },
+      h('span', { class: 'muted small' }, `你自己改過：${[...new Set(changed.map((key) => (key === 'group' && exercise.kind !== 'pilates' ? '部位' : OWN_FIELD_NAMES[key])))].join('、')}`),
+      button(`改回${back}版本`, () => {
+        const before = store.dropOwnChanges(exercise.id);
+        close();
+        onDone?.();
+        refreshView();
+        toast(`${exercise.name} 已改回${back}名稱和分類`, {
+          label: '復原',
+          run: () => { store.restoreOwnChanges(exercise.id, before); onDone?.(); refreshView(); },
+        });
+      }, 'ghost')));
+}
+
+function editSheet(exercise, { onDone } = {}) {
   openSheet('編輯動作', (close) => {
     const name = h('input', { class: 'input', value: exercise.name, 'aria-label': '動作名稱' });
     const strength = exercise.kind !== 'pilates';
     const parts = strength ? groupPicker(exerciseGroups(exercise).filter((g) => g !== '其他')) : null;
     const apparatus = strength ? null : apparatusPicker(exercise.group);
     const tags = strength ? strengthTagEditor(exercise.tags) : tagEditor(exercise);
+    const who = signedIn();
+    const { owner } = store.exerciseMaker(exercise.id);
+    // In this teacher's library (an admin can also open a colleague's exercise from 同事的動作 without importing it).
+    const inLibrary = !exercise.deleted;
+    const done = () => { close(); onDone?.(); refreshView(); };
+    const ownRemoval = !!who && owner === who.id;
+    const shared = store.sharedExercise(exercise.id);
+    const retire = who?.role === 'admin' && !!owner && owner !== who.id && !!shared && !shared.deleted;
     return h('div', { class: 'stack' },
+      ownershipNote(exercise, close, onDone),
       nameRow(name),
       tagHint(exercise.kind),
       (parts || apparatus).el,
       tags.el,
-      button(exercise.pinned ? '★ 已設為常用，點一下取消' : '☆ 設為常用', () => {
+      inLibrary && button(exercise.pinned ? '★ 已設為常用，點一下取消' : '☆ 設為常用', () => {
         store.save('exercises', { ...exercise, pinned: !exercise.pinned });
-        close();
-        refreshView();
+        done();
       }, ''),
-      button(`設定替代動作（${(exercise.alternatives || []).length}）`, () => { close(); alternativesSheet(store.get('exercises', exercise.id) || exercise); }, ''),
+      inLibrary && button(`設定替代動作（${(exercise.alternatives || []).length}）`, () => { close(); alternativesSheet(store.get('exercises', exercise.id) || exercise); }, ''),
+      retire && holdButton(`刪除${staffName(owner)}的這個動作`, () => {
+        store.retireExercise(exercise.id);
+        done();
+        toast(`已刪除 ${exercise.name}，已經匯入的老師照樣可以用`, {
+          label: '復原',
+          run: () => { store.unretireExercise(exercise.id); onDone?.(); refreshView(); },
+        });
+      }, 'ghost'),
       h('div', { class: 'row-between' },
-        holdButton('從動作庫移除', () => {
+        inLibrary ? holdButton('從動作庫移除', () => {
           store.save('exercises', { ...exercise, deleted: true });
-          close();
-          refreshView();
-          toast(`已移除 ${exercise.name}，過去的紀錄不受影響`, {
+          done();
+          toast(ownRemoval && hasColleagues()
+            ? `已移除 ${exercise.name}，已經匯入的同事照樣可以用`
+            : `已移除 ${exercise.name}，過去的紀錄不受影響`, {
             label: '復原',
             run: () => {
-              store.save('exercises', { ...exercise, deleted: false });
+              store.save('exercises', { ...store.get('exercises', exercise.id), deleted: false });
               refreshView();
             },
           });
-        }, 'ghost'),
+        }, 'ghost') : h('span', {}),
         button('儲存', () => {
           if (!name.value.trim()) { toast('名稱不可空白'); return; }
           const named = { ...exercise, name: name.value.trim() };
@@ -489,10 +566,155 @@ function editSheet(exercise) {
           const before = strength ? cleanStrengthTags(exercise.tags) : cleanPilatesTags(exercise.tags);
           if (JSON.stringify(value) !== JSON.stringify(before)) Object.assign(next, { tags: value, tagsEdited: true });
           store.save('exercises', next);
-          close();
-          refreshView();
+          done();
         }, 'primary')));
   });
+}
+
+/**
+ * Colleague exercises with the same name as one already in the library (2026-11-27: 提醒我，讓我選用哪一個，或兩個都留).
+ * Each starts on keeping one's own, so 照這樣匯入 never replaces anything unless chosen.
+ */
+function sameNameSheet(conflicts, onDone) {
+  openSheet('有同名的動作', (close) => {
+    const choice = new Map(conflicts.map(({ exercise }) => [exercise.id, 'mine']));
+    const rows = h('div', { class: 'stack' });
+    const draw = () => rows.replaceChildren(...conflicts.map(({ exercise }) => {
+      const maker = staffName(store.exerciseMaker(exercise.id).owner);
+      const options = [['mine', '用我原本的'], ['theirs', `改用${maker}的`], ['both', '兩個都留']];
+      const explain = {
+        mine: '不匯入，繼續用你原本的。',
+        theirs: `匯入${maker}的，你原本的從動作庫移除，過去的紀錄不受影響。`,
+        both: `兩個都留，${maker}的那個名稱下面會寫「${maker}的」。`,
+      };
+      return h('section', { class: 'card stack-sm same-name' },
+        h('h3', {}, exercise.kind === 'pilates' ? `${exercise.name}（${exercise.group}）` : exercise.name),
+        h('p', { class: 'muted small' }, `${maker}的動作和你動作庫裡的同名。`),
+        h('div', { class: 'chips', role: 'group', 'aria-label': `${exercise.name}要用哪一個` }, options.map(([value, label]) => button(label,
+          () => { choice.set(exercise.id, value); draw(); },
+          'chip-btn', { 'aria-pressed': choice.get(exercise.id) === value ? 'true' : 'false' }))),
+        h('p', { class: 'muted small' }, explain[choice.get(exercise.id)]));
+    }));
+    draw();
+    return h('div', { class: 'stack' }, rows, button('照這樣匯入', () => { close(); onDone(choice); }, 'big primary pinned'));
+  }, { wide: true });
+}
+
+/**
+ * 同事的動作 (2026-11-27, round 7): the colleagues' own exercises, by colleague, with the same classification filters
+ * as the library. Tap to pick several, then import them at once; nothing joins one's library without being picked.
+ * An admin can also switch to 管理 and open one to change it for everyone or delete it (a duplicate, say).
+ */
+function colleagueSheet() {
+  openSheet('同事的動作', (close) => {
+    let kind = store.getMeta('libraryKind', 'strength') === 'pilates' ? 'pilates' : 'strength';
+    let maker = '';
+    let managing = false;
+    const filters = emptyFilters();
+    const strengthFilters = emptyStrengthFilters();
+    const chosen = new Set();
+    const admin = signedIn()?.role === 'admin';
+    const area = h('div', { class: 'stack' });
+    const action = button('', () => startImport(), 'big primary pinned');
+    const ownerOf = (exercise) => store.exerciseMaker(exercise.id).owner;
+
+    function pick(exercise) {
+      if (managing) return button(exerciseLabel(exercise, '', { maker: false }), () => editSheet(exercise, { onDone: draw }), 'pick');
+      return button(exerciseLabel(exercise, '', { maker: false }), () => {
+        if (chosen.has(exercise.id)) chosen.delete(exercise.id); else chosen.add(exercise.id);
+        draw();
+      }, 'pick', { 'aria-pressed': chosen.has(exercise.id) ? 'true' : 'false' });
+    }
+
+    function byMaker(list) {
+      const groups = new Map();
+      for (const exercise of list) {
+        const id = ownerOf(exercise);
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(exercise);
+      }
+      return [...groups.entries()].map(([id, items]) => h('section', { class: 'pick-block' },
+        h('div', { class: 'row-between pick-head' }, h('h3', {}, `${staffName(id)}（${items.length}）`)),
+        h('div', { class: 'pick-grid' }, items.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')).map(pick))));
+    }
+
+    function draw() {
+      const everyone = store.colleagueExerciseList();
+      for (const id of [...chosen]) if (!everyone.some((e) => e.id === id)) chosen.delete(id);
+      const ofKind = everyone.filter((e) => e.kind === kind);
+      const makers = [...new Set(ofKind.map(ownerOf))];
+      if (maker && !makers.includes(maker)) maker = '';
+      const items = ofKind.filter((e) => !maker || ownerOf(e) === maker);
+      const count = (value) => everyone.filter((e) => e.kind === value).length;
+      const tab = (value, label) => button([label, h('span', { class: 'kind-count' }, String(count(value)))], () => { kind = value; maker = ''; draw(); },
+        'chip-btn', { 'aria-pressed': kind === value ? 'true' : 'false' });
+      const kindFilters = kind === 'strength' ? strengthFilters : filters;
+      const tagged = items.some((item) => item.tags);
+      const kindName = kind === 'pilates' ? '皮拉提斯' : '重訓';
+      // Already in one's library: an empty list then says so, not that colleagues added nothing.
+      const imported = (value) => store.all('exercises').some((e) => e.kind === value && ownerOf(e) && ownerOf(e) !== signedIn()?.id);
+      area.replaceChildren(...[
+        h('div', { class: 'row-between colleague-top' },
+          h('div', { class: 'segmented', role: 'group', 'aria-label': '動作種類' }, tab('strength', '重訓'), tab('pilates', '皮拉提斯')),
+          admin && everyone.length > 0 && button(managing ? '完成管理' : '管理', () => { managing = !managing; chosen.clear(); draw(); }, 'ghost')),
+        (managing || items.length > 0) && h('p', { class: 'muted' }, managing
+          ? '管理者：點動作可以修改（大家都會跟著變）或刪除，已經匯入的老師照樣可以用。'
+          : '同事自己新增的動作。點選要的，再按最下面的「匯入」，才會加進你的動作庫。'),
+        makers.length > 1 && h('div', { class: 'chips', role: 'group', 'aria-label': '哪位同事' },
+          button('全部', () => { maker = ''; draw(); }, 'chip-btn', { 'aria-pressed': maker ? 'false' : 'true' }),
+          makers.map((id) => button(`${staffName(id)} ${ofKind.filter((e) => ownerOf(e) === id).length}`, () => { maker = maker === id ? '' : id; draw(); },
+            'chip-btn', { 'aria-pressed': maker === id ? 'true' : 'false' }))),
+        !items.length && h('p', {}, imported(kind)
+          ? `同事的${kindName}動作你都匯入了。同事之後新增的，會出現在這裡。`
+          : `同事還沒有新增自己的${kindName}動作。同事在動作庫按「＋ 新增動作」建的，會出現在這裡。`),
+        tagged && h('div', { class: 'card' }, finder(kind, items, kindFilters, draw, (list) => h('div', { class: 'pick-grid' }, list.map(pick)))),
+        !Object.values(kindFilters).some(Boolean) && items.length > 0 && h('div', { class: 'stack' }, byMaker(items)),
+      ].filter(Boolean));
+      action.hidden = managing || !everyone.length;
+      action.disabled = !chosen.size;
+      action.textContent = chosen.size ? `匯入 ${chosen.size} 個動作` : '點選要匯入的動作';
+    }
+
+    function startImport() {
+      const picked = store.colleagueExerciseList().filter((e) => chosen.has(e.id));
+      if (!picked.length) return;
+      const library = store.all('exercises');
+      const conflicts = picked.map((exercise) => ({ exercise, mine: sameNameExercise(exercise, library) })).filter((c) => c.mine);
+      if (!conflicts.length) { finish(picked, new Map(), conflicts); return; }
+      sameNameSheet(conflicts, (choice) => finish(picked, choice, conflicts));
+    }
+
+    function finish(picked, choice, conflicts) {
+      const imported = [];
+      const replaced = [];
+      for (const exercise of picked) {
+        const way = choice.get(exercise.id) || 'both';
+        if (way === 'mine') continue;
+        store.save('exercises', { ...exercise, deleted: false });
+        imported.push(exercise.id);
+        const mine = way === 'theirs' && conflicts.find((c) => c.exercise.id === exercise.id)?.mine;
+        if (mine) {
+          store.save('exercises', { ...store.get('exercises', mine.id), deleted: true });
+          replaced.push(mine.id);
+        }
+      }
+      chosen.clear();
+      if (!imported.length) { draw(); toast('沒有匯入，繼續用你原本的動作'); return; }
+      close();
+      refreshView();
+      toast(`已匯入 ${imported.length} 個動作${replaced.length ? `，換掉你原本的 ${replaced.length} 個` : ''}`, {
+        label: '復原',
+        run: () => {
+          for (const id of imported) store.save('exercises', { ...store.get('exercises', id), deleted: true });
+          for (const id of replaced) store.save('exercises', { ...store.get('exercises', id), deleted: false });
+          refreshView();
+        },
+      });
+    }
+
+    draw();
+    return h('div', { class: 'stack' }, area, action);
+  }, { wide: true });
 }
 
 /** Each line is 器材, 動作 or just 動作. Duplicates are skipped so importing twice is safe. */
@@ -618,7 +840,9 @@ export function libraryView() {
         button('匯入講義', importHandoutSheet, 'ghost'),
         button('批次匯入', importSheet, 'ghost'),
         button('＋ 新增動作', () => addExerciseSheet(shownKind(), '', null, () => refreshView()), 'primary'))),
-    h('div', { class: 'library-kinds' }, kinds),
+    h('div', { class: 'library-kinds' }, h('div', { class: 'library-kinds-row' }, kinds,
+      // 同事的動作 (2026-11-27): only once there are colleagues; the number is how many could still be imported.
+      hasColleagues() && button(['同事的動作', h('span', { class: 'kind-count' }, String(store.colleagueExerciseList().length))], colleagueSheet, 'ghost colleague-btn'))),
     main,
     tabBar('library'));
 }

@@ -11,7 +11,7 @@ import { libraryView } from './library.js';
 import { settingsView, paletteId } from './settings.js';
 import { studentsView } from './students.js';
 import { reportView } from './report.js';
-import { loginView, loginNeeded, canSee, notYoursView, deletedView, noteSeen, mayChange, mine, onSignedIn } from './team.js';
+import { loginView, loginNeeded, canSee, notYoursView, deletedView, noteSeen, mayChange, mine, onSignedIn, me, team } from './team.js';
 
 // A button that fails must say so. Silence looks like the tap never landed.
 function reportFailure(reason) {
@@ -25,6 +25,8 @@ async function boot() {
   installKeyboardLift();
   installPenHint();
   await store.loadStore();
+  // The shared exercise library (2026-11-27): each signed-in colleague sees exercises as their own library has them.
+  store.setExerciseContext(() => ({ who: me(), staff: team() }));
   // 2026-11-07 the teacher chose 砂色＋森林綠: every device switches to it once; a later choice in 設定 is kept.
   if (!store.getMeta('paletteMintOnce')) {
     store.setMeta('palette', 'mint');
@@ -33,7 +35,7 @@ async function boot() {
   document.documentElement.dataset.palette = paletteId(store.getMeta('palette'));
   // 2026-11-09 穩定's 脊椎 joined 軀幹: exercises saved before then are rewritten once, hand edits included.
   for (const exercise of store.all('exercises')) {
-    if (exercise.kind !== 'pilates' || !exercise.tags?.stability?.includes?.('脊椎')) continue;
+    if (exercise.kind !== 'pilates' || !exercise.tags?.stability?.includes?.('脊椎') || !store.mayEditSharedExercise(exercise.id)) continue;
     store.save('exercises', { ...exercise, tags: { ...exercise.tags, stability: legacySpine(exercise.tags) } });
   }
   settleOldDrafts();

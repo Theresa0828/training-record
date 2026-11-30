@@ -8,7 +8,7 @@ import { icon } from './icons.js';
 import {
   STAFF_ROLES, makeLoginCode, hashLoginCode, staffList, multiUserOn, signedInStaff, needsLogin, checkLoginCode, canDisableStaff,
   canEditStaff, normalizeLoginCode, decodePairing, invitationCode, newId, assignmentId, teachersOf, visibleStudents, classTeacherId,
-  canDeleteStudent, isRestorable, SEEN_GAP_MS, ownsClass, planIdFor, deviceSummary, leftText,
+  canDeleteStudent, isRestorable, SEEN_GAP_MS, ownsClass, planIdFor, deviceSummary, leftText, mayEditExercise, PERSONAL_OPTION_TYPES, optionOwner,
 } from './core.js';
 import { currentLogin, saveLogin, updateLogin, forgetLogin, loginRequiredReason } from './identity.js';
 import { call, connection, isConnected, syncNow, syncSoon, countWaiting, onWaitingChange } from './sync.js';
@@ -86,6 +86,10 @@ export function mayChange(collection, record) {
   if (who.role === 'admin') return true;
   if (collection === 'sessions' || collection === 'plans') return mine(record);
   if (collection === 'options' && record.type === 'assign') return record.staffId === who.id;
+  // The shared exercise library (2026-11-27): a teacher keeps their own entries and changes only exercises they made.
+  if (collection === 'options' && record.type === 'mylib') return record.staffId === who.id;
+  if (collection === 'options' && PERSONAL_OPTION_TYPES.includes(record.type)) return optionOwner(record, team()) === who.id;
+  if (collection === 'exercises') return mayEditExercise(store.sharedExercise(record.id) || record, who, team());
   return true;
 }
 

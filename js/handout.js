@@ -139,7 +139,10 @@ export function importHandoutSheet() {
         }
         await store.saveHandout(data);
         const plan = planHandoutImport(data, store.all('exercises'), (id) => store.get('exercises', id));
-        for (const exercise of [...plan.add, ...plan.link, ...plan.update]) store.save('exercises', exercise);
+        // A colleague's import adds the handout's new exercises; changing existing ones is for whoever may change them
+        // for everyone (an admin, or the maker), so a teacher's import never turns into changes of their own view.
+        const allowed = [...plan.link, ...plan.update].filter((exercise) => store.mayEditSharedExercise(exercise.id));
+        for (const exercise of [...plan.add, ...allowed]) store.save('exercises', exercise);
         await store.flush();
         refreshView();
         close();

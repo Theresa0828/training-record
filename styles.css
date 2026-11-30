@@ -1475,3 +1475,12 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .rp-class-goal .rp-fit { -webkit-line-clamp: 2; }
 .rp-class-goal .rp-fit.is-small { -webkit-line-clamp: 3; }
 @media (max-width: 640px) { .rp-class-goal { grid-template-columns: minmax(0, 1fr); } }
+
+/* 同事的動作 (2026-11-27): beside the 重訓／皮拉提斯 switch; wraps under it on a phone. */
+.library-kinds-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 1008px; margin: 0 auto; }
+.library-kinds-row .segmented { flex: 1 1 280px; margin: 0; max-width: none; }
+.library-kinds .colleague-btn { min-height: 48px; flex: 0 0 auto; }
+.colleague-top { gap: 8px; flex-wrap: wrap; }
+.colleague-top .segmented { flex: 1 1 240px; }
+.own-changes { gap: 8px; flex-wrap: wrap; }
+.pick-maker { white-space: nowrap; }

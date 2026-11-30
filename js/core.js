@@ -623,6 +623,166 @@ export function canDeleteStudent(staff, me) {
   return me ? me.role === 'admin' : !multiUserOn(staff);
 }
 
+/*
+ * The exercise library shared among colleagues (2026-11-27, round-7 form). Each exercise stays one shared record
+ * (name, classification, who made it: `by`). What is each teacher's own sits in an `options` record of type 'mylib',
+ * one per teacher and exercise, made only when there is something to keep: imported, removed, pinned, the teacher's
+ * own alternatives, and the name or classification they changed for themselves (`over`).
+ * - Built-in strength exercises and handout exercises are in everyone's library from the start.
+ * - A teacher's own exercise is in their library; colleagues see it under 同事的動作 and import the ones they want.
+ * - The maker and the admins change the shared record, so whoever imported it follows; anyone else's change of a
+ *   name or classification is theirs alone, field by field, and stays theirs when the maker changes it later.
+ * - The maker removing their exercise takes it out of 同事的動作; those who imported it keep it.
+ * - Before colleagues (or before anyone signs in) none of this applies: every exercise is the teacher's, as before.
+ * Records from before colleagues: an exercise without `by` (not built-in) is the first admin's, and the pinned,
+ * removed and alternatives stored on the shared records are the first admin's too, until they change them.
+ */
+export const OVERRIDE_FIELDS = ['name', 'group', 'groups', 'tags'];
+
+/** 'builtin' (starter strength and sample exercises), 'handout' (from a Pilates handout) or 'own' (made by a teacher). */
+export function exerciseSource(exercise) {
+  const id = String(exercise?.id || '');
+  if (id.startsWith('seed_') || id.startsWith('demo_') || exercise?.demo) return 'builtin';
+  if (exercise?.handoutId) return 'handout';
+  return 'own';
+}
+
+export function firstAdminId(staff) {
+  return staff.find((s) => s.first)?.id || '';
+}
+
+/**
+ * Lists each teacher keeps for themself (2026-11-27 round 7: 器材、標籤、道具、常用動作問題各用各的): what a teacher
+ * adds carries their `staffId`; ones from before colleagues are the first admin's. Muscles stay shared, since a
+ * colleague's exercise brings its muscles along.
+ */
+export const PERSONAL_OPTION_TYPES = ['equipment', 'tag', 'prop', 'problem'];
+
+export function optionOwner(option, staff) {
+  return option.staffId || firstAdminId(staff);
+}
+
+export function optionVisibleTo(option, who, staff) {
+  if (!who || !PERSONAL_OPTION_TYPES.includes(option.type)) return true;
+  return optionOwner(option, staff) === who.id;
+}
+
+/** Who made an exercise: a colleague's id, or '' for built-in and handout exercises. */
+export function exerciseOwner(exercise, staff) {
+  if (!exercise || exerciseSource(exercise) !== 'own') return '';
+  return exercise.by || firstAdminId(staff);
+}
+
+export function libraryEntryId(staffId, exerciseId) {
+  return `ml_${staffId}_${exerciseId}`;
+}
+
+/** Whether `who` changes the shared record (everyone follows) rather than only their own view of it. */
+export function mayEditExercise(exercise, who, staff) {
+  if (!who) return !multiUserOn(staff);
+  if (who.role === 'admin' || !exercise) return true;
+  return exerciseSource(exercise) === 'own' && exerciseOwner(exercise, staff) === who.id;
+}
+
+/** Whether an exercise is in this teacher's library. */
+export function inMyLibrary(raw, entry, who, staff) {
+  if (!who) return !raw.deleted;
+  const legacy = who.id === firstAdminId(staff);
+  if (exerciseSource(raw) !== 'own') return !(entry?.removed !== undefined ? entry.removed : legacy && raw.deleted);
+  if (exerciseOwner(raw, staff) === who.id) return !raw.deleted && !entry?.removed;
+  return !!entry?.imported && !entry.removed;
+}
+
+/**
+ * The exercise as this teacher sees it: their own name and classification where they changed them, their pins and
+ * alternatives, and `deleted` when it is not in their library. Before colleagues: the record itself.
+ */
+export function exerciseFor(raw, entry, who, staff) {
+  if (!who || !raw) return raw;
+  const view = { ...raw };
+  const over = entry?.over || {};
+  for (const key of OVERRIDE_FIELDS) if (over[key] !== undefined) view[key] = over[key];
+  if (over.tags !== undefined) view.tagsEdited = true;
+  const legacy = who.id === firstAdminId(staff);
+  view.pinned = entry?.pinned !== undefined ? !!entry.pinned : legacy && !!raw.pinned;
+  view.alternatives = entry?.alternatives !== undefined ? entry.alternatives : raw.alternatives || [];
+  view.deleted = !inMyLibrary(raw, entry, who, staff);
+  return view;
+}
+
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Splits a save of the exercise as this teacher sees it (`next`, built from exerciseFor) into what changes the shared
+ * record and what changes their own entry. Returns { shared, entry }: the records to store, or null when unchanged.
+ * Before colleagues the whole record is stored, as before.
+ */
+export function routeExerciseSave(next, raw, entry, who, staff) {
+  if (!who) return { shared: next, entry: null };
+  let mine = entry ? { ...entry, over: { ...(entry.over || {}) } } : null;
+  let touched = false;
+  const own = () => {
+    touched = true;
+    if (!mine) mine = { id: libraryEntryId(who.id, next.id), type: 'mylib', staffId: who.id, exerciseId: next.id, over: {} };
+    return mine;
+  };
+  if (!raw) {
+    // A new exercise is the maker's, in the shared library; their pin and alternatives are their own.
+    const { pinned, alternatives, deleted, tagsEdited, ...rest } = next;
+    if (pinned) own().pinned = true;
+    if (alternatives?.length) own().alternatives = alternatives;
+    return { shared: { ...rest, ...(tagsEdited ? { tagsEdited } : {}), by: who.id }, entry: touched ? mine : null };
+  }
+  const view = exerciseFor(raw, entry, who, staff);
+  let shared = null;
+  const sharedCopy = () => shared || (shared = { ...raw });
+  // 部位 compares as the list the screens show: a built-in with only `group` and the same part saved as `groups` is no change.
+  const same = (key, a, b) => (key === 'groups' ? sameJson(exerciseGroups(a), exerciseGroups(b)) : sameJson(a[key], b[key]));
+  const changed = OVERRIDE_FIELDS.filter((key) => !same(key, next, view));
+  if (mayEditExercise(raw, who, staff)) {
+    for (const key of changed) {
+      sharedCopy()[key] = next[key];
+      if (mine?.over?.[key] !== undefined) delete own().over[key];
+    }
+    if (changed.includes('tags')) shared.tagsEdited = true;
+    for (const key of ['handoutId', 'order']) if (!sameJson(next[key], raw[key]) && next[key] !== undefined) sharedCopy()[key] = next[key];
+    if (shared) shared.editedBy = who.id;
+  } else {
+    for (const key of changed) {
+      if (same(key, next, raw)) delete own().over[key];
+      else own().over[key] = next[key];
+    }
+  }
+  if (!!next.deleted !== !!view.deleted) {
+    if (exerciseSource(raw) === 'own' && exerciseOwner(raw, staff) === who.id) {
+      sharedCopy().deleted = !!next.deleted;
+      if (mine?.removed) own().removed = false;
+    } else {
+      own().removed = !!next.deleted;
+      if (!next.deleted) mine.imported = true;
+    }
+  }
+  if (!!next.pinned !== !!view.pinned) own().pinned = !!next.pinned;
+  if (!sameJson(next.alternatives || [], view.alternatives || [])) own().alternatives = next.alternatives || [];
+  return { shared, entry: touched ? mine : null };
+}
+
+/** Colleagues' exercises this teacher could import: made by someone else, not removed by them, not in this library. */
+export function colleagueExercises(raws, entryOf, who, staff) {
+  if (!who) return [];
+  return raws.filter((raw) => {
+    const owner = exerciseOwner(raw, staff);
+    return !raw.deleted && !raw.demo && owner && owner !== who.id && !inMyLibrary(raw, entryOf(raw.id), who, staff);
+  });
+}
+
+/** An exercise of the same name already in the library (for Pilates, on the same apparatus: Beats on Reformer and Chair differ). */
+export function sameNameExercise(exercise, library) {
+  const name = String(exercise.name || '').trim();
+  return library.find((other) => other.id !== exercise.id && other.kind === exercise.kind && String(other.name || '').trim() === name
+    && (exercise.kind !== 'pilates' || (other.group || '') === (exercise.group || ''))) || null;
+}
+
 /**
  * A deleted student can be brought back for 30 days (2026-11-25: 只有管理者能刪除學生，30 天內可以復原).
  * The student and every record deleted with them carry deletedWith (the student's id) and the same deletedAt; after
@@ -1357,7 +1517,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v50';
+export const APP_VERSION = 'v51';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

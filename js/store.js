@@ -1,6 +1,6 @@
 // Keeps every record in memory for instant reads and writes through to IndexedDB in the background.
 import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS } from './seed.js';
-import { withTorsoGroup, dueForPurge, stampFields } from './core.js';
+import { withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
 
 const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
 
@@ -43,6 +43,104 @@ export function setActorSource(source) {
 
 function outboxItem(collection, id, at) {
   return { id: `${collection}|${id}`, collection, recordId: id, at, by: actorOf() || '' };
+}
+
+/*
+ * The shared exercise library (2026-11-27): once colleagues sign in, every exercise is read as the signed-in teacher
+ * sees it and a save is split into the shared record and their own entry (core.js routeExerciseSave).
+ * main.js says who is signed in; the answer is kept until the colleague list or the login changes.
+ */
+let exerciseContextSource = () => ({ who: null, staff: [] });
+let exerciseContext = null;
+export function setExerciseContext(source) {
+  exerciseContextSource = source;
+  exerciseContext = null;
+}
+export function invalidateExerciseView() {
+  exerciseContext = null;
+}
+// Working out who is signed in reads the colleague list from options, so while it does, options read unfiltered.
+let resolvingContext = false;
+function context() {
+  if (!exerciseContext) {
+    if (resolvingContext) return { who: null, staff: [] };
+    resolvingContext = true;
+    try {
+      exerciseContext = exerciseContextSource();
+    } finally {
+      resolvingContext = false;
+    }
+  }
+  return exerciseContext;
+}
+function entryOf(exerciseId) {
+  const { who } = context();
+  return who ? memory.options.get(libraryEntryId(who.id, exerciseId)) || null : null;
+}
+function viewOf(raw) {
+  const { who, staff } = context();
+  return who ? exerciseFor(raw, entryOf(raw.id), who, staff) : raw;
+}
+function hiddenExercise(r) {
+  return REMOVED_IDS.has(r.id) || isSamplePilates(r);
+}
+
+/** Colleagues' exercises the signed-in teacher could import (同事的動作), as they would see them. */
+export function colleagueExerciseList() {
+  const { who, staff } = context();
+  const raws = [...memory.exercises.values()].filter((r) => !hiddenExercise(r));
+  return colleagueExercises(raws, entryOf, who, staff).map(viewOf);
+}
+
+/** Whether the signed-in teacher changes this exercise for everyone (its maker, an admin, or anyone before colleagues). */
+export function mayEditSharedExercise(id) {
+  const { who, staff } = context();
+  return mayEditExercise(memory.exercises.get(id) || null, who, staff);
+}
+
+/** Who made an exercise ('' for built-in and handout ones), and who last changed it for everyone. */
+export function exerciseMaker(id) {
+  const raw = memory.exercises.get(id);
+  return { owner: raw ? exerciseOwner(raw, context().staff) : '', editedBy: raw?.editedBy || '', source: raw ? exerciseSource(raw) : '' };
+}
+
+/** The exercise as stored, without the signed-in teacher's own name or classification. */
+export function sharedExercise(id) {
+  return memory.exercises.get(id) || null;
+}
+
+/** An admin deletes a colleague's exercise: gone from its maker's library and 同事的動作; whoever imported it keeps it. */
+export function retireExercise(id) {
+  const raw = memory.exercises.get(id);
+  const { who } = context();
+  if (!raw) return;
+  saveRecord('exercises', { ...raw, deleted: true, ...(who ? { editedBy: who.id } : {}) });
+}
+
+/** Undoes retireExercise. */
+export function unretireExercise(id) {
+  const raw = memory.exercises.get(id);
+  if (raw) saveRecord('exercises', { ...raw, deleted: false });
+}
+
+/** Which of an exercise's name, apparatus or body parts and classification the signed-in teacher changed for themself. */
+export function ownChangedFields(id) {
+  return Object.keys(entryOf(id)?.over || {});
+}
+
+/** The teacher's own name and classification of an exercise go back to the shared ones. */
+/** Drops this teacher's own name and classification; returns what they were, for 復原. */
+export function dropOwnChanges(id) {
+  const entry = entryOf(id);
+  const before = entry?.over || {};
+  if (entry && Object.keys(before).length) saveRecord('options', { ...entry, over: {} });
+  return before;
+}
+
+/** 復原 of 改回: puts back what dropOwnChanges returned. */
+export function restoreOwnChanges(id, over) {
+  const entry = entryOf(id);
+  if (entry && Object.keys(over || {}).length) saveRecord('options', { ...entry, over });
 }
 
 export function onSaveError(listener) {
@@ -102,8 +200,12 @@ export function isSamplePilates(record) {
 
 export function all(collection) {
   // A removed starter exercise stays gone even if this device or Drive holds an older copy of it.
-  return [...memory[collection].values()].filter((r) => !r.deleted
-    && !(collection === 'exercises' && (REMOVED_IDS.has(r.id) || isSamplePilates(r))));
+  if (collection === 'exercises') return [...memory.exercises.values()].filter((r) => !hiddenExercise(r)).map(viewOf).filter((r) => !r.deleted);
+  if (collection === 'options' && context().who) {
+    const { who, staff } = context();
+    return [...memory.options.values()].filter((r) => !r.deleted && optionVisibleTo(r, who, staff));
+  }
+  return [...memory[collection].values()].filter((r) => !r.deleted);
 }
 
 /** Every record, deleted ones too (their Drive copies still need tidying). */
@@ -112,7 +214,8 @@ export function allIncludingDeleted(collection) {
 }
 
 export function get(collection, id) {
-  return memory[collection].get(id) || null;
+  const record = memory[collection].get(id) || null;
+  return collection === 'exercises' && record ? viewOf(record) : record;
 }
 
 export function getMeta(key, fallback = null) {
@@ -173,9 +276,26 @@ export async function flush() {
   }
 }
 
-/** Saves a record locally and marks it to go to Drive. */
+/** Saves a record locally and marks it to go to Drive. An exercise is saved as the signed-in teacher sees it. */
 export function save(collection, record) {
+  if (collection === 'exercises' && context().who) {
+    const { who, staff } = context();
+    const { shared, entry } = routeExerciseSave(record, memory.exercises.get(record.id) || null, entryOf(record.id), who, staff);
+    if (entry) saveRecord('options', entry);
+    if (shared) saveRecord('exercises', shared);
+    return;
+  }
+  // A teacher's new equipment, tag, prop or problem is theirs alone (2026-11-27).
+  if (collection === 'options' && PERSONAL_OPTION_TYPES.includes(record.type) && !record.staffId && !memory.options.has(record.id)) {
+    const { who } = context();
+    if (who) record = { ...record, staffId: who.id };
+  }
+  saveRecord(collection, record);
+}
+
+function saveRecord(collection, record) {
   const now = Date.now();
+  if (collection === 'options') exerciseContext = null;
   if (collection === 'students') {
     record.fieldAt = stampFields(studentCopies.get(record.id) || null, record, now);
     studentCopies.set(record.id, copyOf(record));
@@ -191,6 +311,7 @@ export function save(collection, record) {
 /** Stores a record from Drive without sending it back. */
 export function saveFromSync(collection, record) {
   if (collection === 'students') studentCopies.set(record.id, copyOf(record));
+  if (collection === 'options') exerciseContext = null;
   memory[collection].set(record.id, collection === 'exercises' ? withSeedTags(record) : record);
   queue(collection, record);
   flushSoon();
