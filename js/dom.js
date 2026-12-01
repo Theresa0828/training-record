@@ -75,9 +75,19 @@ export function registerView(name, render) {
   views.set(name, render);
 }
 
+// The last few screens opened, newest first, so a problem report can say where the teacher just was (2026-12-01).
+const trail = [];
+export function recentScreens() {
+  return trail.slice();
+}
+
 function paint(motion) {
   const root = document.getElementById('app');
   dismissActionToast();
+  if (trail[0] !== current.name) {
+    trail.unshift(current.name);
+    trail.length = Math.min(trail.length, 5);
+  }
   const screen = views.get(current.name)(current.params);
   // The new screen is live at once. The movement is only a hint of where it came from.
   if (motion) screen.classList.add(`enter-${motion}`);

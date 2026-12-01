@@ -1,6 +1,6 @@
 // Keeps every record in memory for instant reads and writes through to IndexedDB in the background.
 import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS } from './seed.js';
-import { withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
+import { withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, removedExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
 
 const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
 
@@ -90,6 +90,13 @@ export function colleagueExerciseList() {
   const { who, staff } = context();
   const raws = [...memory.exercises.values()].filter((r) => !hiddenExercise(r));
   return colleagueExercises(raws, entryOf, who, staff).map(viewOf);
+}
+
+/** Exercises the signed-in teacher removed from their library and can add back (已移除的動作), as they would see them. */
+export function removedExerciseList() {
+  const { who, staff } = context();
+  const raws = [...memory.exercises.values()].filter((r) => !hiddenExercise(r));
+  return removedExercises(raws, entryOf, who, staff).map(viewOf);
 }
 
 /** Whether the signed-in teacher changes this exercise for everyone (its maker, an admin, or anyone before colleagues). */

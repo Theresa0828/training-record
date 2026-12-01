@@ -5,6 +5,7 @@ import { currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
 import { me, team, mine, myPlan, joinStudent, canRestore } from './team.js';
+import { fixedNote } from './feedback.js';
 
 const KIND = { strength: '重訓', pilates: '皮拉提斯' };
 
@@ -252,6 +253,7 @@ export function todayView() {
           h('span', { class: `status${status.state === 'error' ? ' warn' : ''}`, 'data-sync-status': true }, status.message),
           h('button', { type: 'button', class: 'btn ghost', 'aria-label': '同步', onclick: () => syncNow() }, icon('sync')))),
       connected && waiting.late && lateUploads(waiting),
+      fixedNote(),
       !connected && !demo && welcome(),
       noCalendar && h('section', { class: 'welcome rise span-6' },
         h('h2', {}, '最後一步：選擇日曆'),

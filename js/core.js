@@ -776,6 +776,19 @@ export function colleagueExercises(raws, entryOf, who, staff) {
   });
 }
 
+/**
+ * 已移除的動作 (2026-12-01, v51 review): exercises this teacher took out of their library and can add back. Built-in
+ * and handout ones always; their own ones too. A colleague's exercise they removed goes back to 同事的動作 instead.
+ */
+export function removedExercises(raws, entryOf, who, staff) {
+  return raws.filter((raw) => {
+    if (raw.demo) return false;
+    const entry = entryOf(raw.id);
+    if (inMyLibrary(raw, entry, who, staff)) return false;
+    return exerciseSource(raw) !== 'own' || !who || exerciseOwner(raw, staff) === who.id;
+  });
+}
+
 /** An exercise of the same name already in the library (for Pilates, on the same apparatus: Beats on Reformer and Chair differ). */
 export function sameNameExercise(exercise, library) {
   const name = String(exercise.name || '').trim();
@@ -1517,7 +1530,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v51';
+export const APP_VERSION = 'v53';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2221,7 +2234,7 @@ export function painSeries(history, limit = 8) {
 
 /** One word for how training is going. The rules are simple on purpose, so the teacher can check them. */
 // Rules in docs/整體狀態判斷.md. Change that file first; when they disagree, the file wins.
-export const STATUS_RULES = { painRise: 1, bpClasses: 2, rpeHigh: 8, absentDays: 21, rpeEasier: 1 };
+export const STATUS_RULES = { painRise: 1, bpClasses: 2, rpeHigh: 7, absentDays: 21, rpeEasier: 1 };
 
 function daysBetween(from, to) {
   const [a, b] = [from, to].map((key) => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d); });
@@ -2549,6 +2562,7 @@ export const PROBLEM_STATUS = [['open', '還在'], ['better', '改善'], ['solve
 export const DEFAULT_PROBLEMS = [
   '深蹲膝內夾', '深蹲骨盆後捲', '骨盆前傾', '骨盆後傾', '肋骨外翻', '頭前傾', '圓肩', '肩胛穩定不足',
   '胸椎活動度不足', '髖屈曲活動度不足', '踝背屈不足', '單腳站骨盆下沉', '核心控制不足', '呼吸代償', '左右不對稱',
+  '硬舉腰椎彎曲', // 2026-12-01 第九輪表單
 ];
 
 /** Newest first; two on one day keep the order they were made in. */
@@ -2630,3 +2644,42 @@ export function withAssessment(student, assessment) {
   const others = (student.assessments || []).filter((a) => a.id !== assessment.id);
   return { ...student, assessments: [...others, assessment] };
 }
+
+/*
+ * 回報使用問題 (2026-12-01): a report is an option record of type 'report', so it syncs like the rest and needs no
+ * change to the cloud program. The teacher sees their own reports and how far each got; admins see everyone's.
+ */
+export const REPORT_KINDS = ['壞掉了', '不好用', '想要新功能'];
+export const REPORT_STATES = { new: '還沒看', seen: '收到了', doing: '處理中', fixed: '修好了' };
+export const SCREEN_NAMES = {
+  today: '今日', record: '上課', overview: '學生總覽', plan: '排課', library: '動作庫', students: '學生清單',
+  settings: '設定', report: '學生今日報告', login: '登入',
+};
+
+/** Where the teacher was before opening the report: the newest screen that is not 設定 itself. */
+export function reportScreen(trail) {
+  const name = trail.find((n) => n !== 'settings') || trail[0] || '';
+  return SCREEN_NAMES[name] || name;
+}
+
+/** The reports this person sees, newest first: everyone's for an admin (and before colleagues), else their own. */
+export function reportsFor(reports, who) {
+  const list = reports.filter((r) => r.type === 'report' && !r.deleted);
+  const mine = !who || who.role === 'admin' ? list : list.filter((r) => r.staffId === who.id);
+  return mine.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/** The teacher's own reports that were fixed and not yet seen, for the note on 今日. */
+export function fixedUnseen(reports, who) {
+  return reportsFor(reports, who).filter((r) => r.state === 'fixed' && !r.seenFixed && (!who || r.staffId === who.id));
+}
+
+/** A short device line: iPad Chrome on iPadOS says Macintosh, so touch tells it apart from a Mac. */
+export function deviceText(userAgent, touchPoints, width, height) {
+  const ua = String(userAgent || '');
+  const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1) ? 'iPad'
+    : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows 電腦' : '其他裝置';
+  const browser = /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return [kind, browser, width && height ? `${width}×${height}` : ''].filter(Boolean).join('・');
+}
+

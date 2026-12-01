@@ -8,12 +8,16 @@ import { signaturePad } from './record.js';
 import { loadDemo, clearDemo } from './demo.js';
 import { teamSection, signInWithCode, showingFreshCode } from './team.js';
 import { forgetLogin } from './identity.js';
+import { feedbackSection } from './feedback.js';
 
 export const DEFAULT_PALETTE = 'mint';
 export const PALETTES = [
   ['mint', '砂色＋森林綠', ['#F1EEE3', '#B4E5CC', '#41775C', '#A85A45']],
   ['bordeaux', '砂色＋酒紅', ['#E2DBBE', '#D5D6AA', '#987D7C', '#420C14']],
   ['slate', '砂色＋灰藍', ['#E2DBBE', '#D5D6AA', '#9D858D', '#6C809A']],
+  // 2026-12-01: the milk-tea teal kept from the brand round, and the one made from the user's color1.png (the color.png one was dropped the same day).
+  ['teal', '奶茶＋湖水綠', ['#EEE8E1', '#DDE5CF', '#0F6F6C', '#A2452F']],
+  ['clay', '薄荷灰＋磚紅', ['#EDF2EF', '#F6E7BE', '#B5573A', '#8E3B46']],
 ];
 
 /** A palette saved by an older version may no longer exist; fall back to the default. */
@@ -200,6 +204,6 @@ function dataSection() {
 export function settingsView() {
   return h('div', { class: 'screen has-tabs' },
     h('header', { class: 'topbar page-title' }, h('h1', {}, '設定')),
-    h('main', { class: 'page stack' }, connectSection(), teamSection(), signatureSection(), paletteSection(), dataSection()),
+    h('main', { class: 'page stack' }, feedbackSection(), connectSection(), teamSection(), signatureSection(), paletteSection(), dataSection()),
     tabBar('settings'));
 }

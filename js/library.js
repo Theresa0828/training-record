@@ -605,6 +605,8 @@ function sameNameSheet(conflicts, onDone) {
  * as the library. Tap to pick several, then import them at once; nothing joins one's library without being picked.
  * An admin can also switch to 管理 and open one to change it for everyone or delete it (a duplicate, say).
  */
+const COLLEAGUE_FILTER_MIN = 5;
+
 function colleagueSheet() {
   openSheet('同事的動作', (close) => {
     let kind = store.getMeta('libraryKind', 'strength') === 'pilates' ? 'pilates' : 'strength';
@@ -649,7 +651,8 @@ function colleagueSheet() {
       const tab = (value, label) => button([label, h('span', { class: 'kind-count' }, String(count(value)))], () => { kind = value; maker = ''; draw(); },
         'chip-btn', { 'aria-pressed': kind === value ? 'true' : 'false' });
       const kindFilters = kind === 'strength' ? strengthFilters : filters;
-      const tagged = items.some((item) => item.tags);
+      // Filters only help with a longer list (2026-12-01, v51 review: one exercise under a full filter card was too much).
+      const tagged = items.length > COLLEAGUE_FILTER_MIN && items.some((item) => item.tags);
       const kindName = kind === 'pilates' ? '皮拉提斯' : '重訓';
       // Already in one's library: an empty list then says so, not that colleagues added nothing.
       const imported = (value) => store.all('exercises').some((e) => e.kind === value && ownerOf(e) && ownerOf(e) !== signedIn()?.id);
@@ -668,7 +671,7 @@ function colleagueSheet() {
           ? `同事的${kindName}動作你都匯入了。同事之後新增的，會出現在這裡。`
           : `同事還沒有新增自己的${kindName}動作。同事在動作庫按「＋ 新增動作」建的，會出現在這裡。`),
         tagged && h('div', { class: 'card' }, finder(kind, items, kindFilters, draw, (list) => h('div', { class: 'pick-grid' }, list.map(pick)))),
-        !Object.values(kindFilters).some(Boolean) && items.length > 0 && h('div', { class: 'stack' }, byMaker(items)),
+        (!tagged || !Object.values(kindFilters).some(Boolean)) && items.length > 0 && h('div', { class: 'stack' }, byMaker(items)),
       ].filter(Boolean));
       action.hidden = managing || !everyone.length;
       action.disabled = !chosen.size;
@@ -760,6 +763,31 @@ function importSheet() {
 const libraryFilters = emptyFilters();
 const libraryStrengthFilters = emptyStrengthFilters();
 
+/**
+ * 已移除的動作 (2026-12-01, v51 review): a removed built-in or handout exercise used to come back only through the
+ * undo right after removing it. Here each one can be added back; past records never changed either way.
+ */
+function removedSheet(kind) {
+  openSheet('已移除的動作', (close) => {
+    const area = h('div', { class: 'stack' });
+    const draw = () => {
+      const list = store.removedExerciseList().filter((e) => e.kind === kind).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+      if (!list.length) { close(); return; }
+      area.replaceChildren(
+        h('p', { class: 'muted' }, '從動作庫移除的動作。點「加回來」就回到動作庫，過去的紀錄一直都在。'),
+        h('div', { class: 'stack-sm' }, list.map((exercise) => h('div', { class: 'row-between removed-row' },
+          h('span', { class: 'removed-name' }, exerciseLabel(exercise, '', { maker: false })),
+          button('加回來', () => {
+            store.save('exercises', { ...exercise, deleted: false });
+            toast(`已加回 ${exercise.name}`);
+            draw();
+          }, '')))));
+    };
+    draw();
+    return area;
+  }, { onClose: () => refreshView() });
+}
+
 export function libraryView() {
   const open = (exercise) => (exercise.handoutId ? handoutSheet(exercise, { onEdit: editSheet }) : editSheet(exercise));
   const itemButton = (exercise) => button(exerciseLabel(exercise, exercise.pinned ? '★ ' : ''), () => open(exercise), 'pick');
@@ -830,7 +858,9 @@ export function libraryView() {
       document.getElementById('app')?.scrollTo({ top: 0 });
     }, 'chip-btn', { 'aria-pressed': value === kind ? 'true' : 'false' });
     kinds.replaceChildren(tab('strength', '重訓'), tab('pilates', '皮拉提斯'));
-    main.replaceChildren(kind === 'pilates' ? pilatesSection() : strengthSection());
+    const removed = store.removedExerciseList().filter((e) => e.kind === kind).length;
+    main.replaceChildren(kind === 'pilates' ? pilatesSection() : strengthSection(),
+      ...(removed ? [h('div', { class: 'removed-link' }, button(`已移除的動作（${removed}）`, () => removedSheet(kind), 'ghost'))] : []));
   };
   drawKind();
   return h('div', { class: 'screen has-tabs' },
