@@ -1530,7 +1530,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v54';
+export const APP_VERSION = 'v55';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2056,16 +2056,52 @@ export function commonExercises(items, usage, excludeId = null, limit = 12) {
     .slice(0, limit);
 }
 
-/** What to offer in place of an exercise: its own alternatives, or else the same group, most used first. */
+/**
+ * What to offer in place of an exercise (docs/重訓動作分類.md section 4).
+ * Strength, the order the teacher set on 2026-12-01: the swaps they really made or picked themselves, then the same
+ * main category on the same side (單側／雙側), then any shared body part on the same side. Inside a layer, the same
+ * direction (水平／垂直) first, then more shared main muscles, then the most used. Pilates keeps its own alternatives, or else the same apparatus.
+ */
 export function swapOptions(current, items, usage, limit = 8) {
   const byId = new Map(items.map((item) => [item.id, item]));
   const own = (current?.alternatives || []).map((id) => byId.get(id)).filter((item) => item && item.id !== current.id);
-  if (own.length) return { sameGroup: false, list: own.slice(0, limit) };
-  const list = items
-    .filter((item) => item.id !== current?.id && current?.group && exerciseGroups(item).some((g) => exerciseGroups(current).includes(g)))
-    .sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0))
-    .slice(0, limit);
-  return { sameGroup: true, list };
+  if (current?.kind === 'pilates') {
+    if (own.length) return { sameGroup: false, list: own.slice(0, limit) };
+    const list = items
+      .filter((item) => item.id !== current?.id && current?.group && exerciseGroups(item).some((g) => exerciseGroups(current).includes(g)))
+      .sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0))
+      .slice(0, limit);
+    return { sameGroup: true, list };
+  }
+  const others = items.filter((item) => item.id !== current?.id && !own.includes(item));
+  const side = current?.tags?.side || '';
+  const sameSide = (item) => !side || (item.tags?.side || '') === side;
+  const main = current?.tags?.patterns?.[0] || '';
+  const parts = current?.group || current?.groups?.length ? exerciseGroups(current) : [];
+  const muscles = new Set(current?.tags?.muscles || []);
+  const shared = (item) => (item.tags?.muscles || []).filter((m) => muscles.has(m)).length;
+  const plane = current?.tags?.plane || '';
+  const samePlane = (item) => (plane && (item.tags?.plane || '') === plane ? 1 : 0);
+  const rank = (list) => list.sort((a, b) => samePlane(b) - samePlane(a) || shared(b) - shared(a) || (usage.get(b.id) || 0) - (usage.get(a.id) || 0));
+  // 其他 is a catch-all, so there "same category" also needs a shared main muscle (a calf raise is no hip thrust).
+  const sameCategory = (item) => item.tags?.patterns?.[0] === main && (main !== '其他' || shared(item) > 0);
+  const byCategory = main ? rank(others.filter((item) => sameCategory(item) && sameSide(item))) : [];
+  const byPart = rank(others.filter((item) => !byCategory.includes(item) && sameSide(item) && exerciseGroups(item).some((g) => parts.includes(g))));
+  return { sameGroup: false, list: [...own, ...byCategory, ...byPart].slice(0, limit) };
+}
+
+/**
+ * The alternatives a teacher really set, without the default list Claude wrote before 2026-12-01 (seed.js ALTERNATIVES,
+ * now replaced by the rule in swapOptions). A swap kept on top of that old list stays; the untouched old tail goes.
+ */
+export function ownAlternatives(list, seeded) {
+  if (!list?.length || !seeded?.length) return list || [];
+  for (let k = 0; k <= list.length; k += 1) {
+    const kept = list.slice(0, k);
+    const rest = seeded.filter((id) => !kept.includes(id));
+    if (rest.length && list.length - k === rest.length && rest.every((id, i) => list[k + i] === id)) return kept;
+  }
+  return list;
 }
 
 /**

@@ -1,6 +1,6 @@
 // Keeps every record in memory for instant reads and writes through to IndexedDB in the background.
-import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS } from './seed.js';
-import { withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, removedExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
+import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS, SEED_DEFAULT_ALTS } from './seed.js';
+import { ownAlternatives, withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, removedExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
 
 const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
 
@@ -11,7 +11,13 @@ const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
  */
 function withSeedTags(record) {
   const tags = SEED_TAGS.get(record?.id);
-  const fresh = tags && !record.tagsEdited ? { ...record, tags } : record;
+  let fresh = tags && !record.tagsEdited ? { ...record, tags } : record;
+  // The default alternatives Claude wrote before 2026-12-01 give way to the teacher's rule (core.js swapOptions).
+  const seeded = SEED_DEFAULT_ALTS.get(record?.id);
+  if (seeded && fresh.alternatives?.length) {
+    const own = ownAlternatives(fresh.alternatives, seeded);
+    if (own.length !== fresh.alternatives.length) fresh = { ...fresh, alternatives: own };
+  }
   return withTorsoGroup(fresh);
 }
 const DB_NAME = 'training-record';
@@ -79,7 +85,11 @@ function entryOf(exerciseId) {
 }
 function viewOf(raw) {
   const { who, staff } = context();
-  return who ? exerciseFor(raw, entryOf(raw.id), who, staff) : raw;
+  if (!who) return raw;
+  const view = exerciseFor(raw, entryOf(raw.id), who, staff);
+  // A teacher's own list kept from before 2026-12-01 may still end with Claude's old default (see withSeedTags).
+  const seeded = SEED_DEFAULT_ALTS.get(raw.id);
+  return seeded && view.alternatives?.length ? { ...view, alternatives: ownAlternatives(view.alternatives, seeded) } : view;
 }
 function hiddenExercise(r) {
   return REMOVED_IDS.has(r.id) || isSamplePilates(r);

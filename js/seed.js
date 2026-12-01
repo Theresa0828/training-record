@@ -10,6 +10,8 @@ const STRENGTH = [
 ];
 
 // First suggestions for the 替代動作 menu. The teacher can change them, and swaps made in class are learned.
+// Claude's default alternatives before 2026-12-01. No longer given to exercises: the teacher's rule in core.js swapOptions
+// replaced them. Kept only to recognise these old lists on devices that stored them (SEED_DEFAULT_ALTS).
 const ALTERNATIVES = {
   深蹲: ['腿推', '高腳杯深蹲', '箱上深蹲', '臀推'],
   高腳杯深蹲: ['箱上深蹲', '腿推', '深蹲'],
@@ -136,10 +138,14 @@ const ALL_SEEDS = STRENGTH.flatMap(([group, names]) => names.map((name) => ({
   group,
   kind: 'strength',
   aliases: ALIASES[name] || [],
-  alternatives: (ALTERNATIVES[name] || []).filter((other) => !REMOVED.has(other)).map((other) => idOf.get(other)).filter(Boolean),
+  alternatives: [],
   tags: tagsOf(name),
   updatedAt: 0,
 })));
+
+/** The old default alternatives by exercise id, so store.js can drop them (2026-12-01). */
+export const SEED_DEFAULT_ALTS = new Map(ALL_SEEDS.map((exercise) => [exercise.id,
+  (ALTERNATIVES[exercise.name] || []).filter((other) => !REMOVED.has(other)).map((other) => idOf.get(other)).filter(Boolean)]).filter(([, list]) => list.length));
 
 export const SEED_EXERCISES = ALL_SEEDS.filter((exercise) => !REMOVED.has(exercise.name));
 /** The built-in classification by exercise id. A stored copy the teacher has not re-classified takes these (store.js). */

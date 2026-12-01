@@ -209,7 +209,7 @@ function alternativesSheet(exercise, onChange) {
       }, 'pick', { 'aria-pressed': chosen.includes(item.id) ? 'true' : 'false' })));
     };
     draw();
-    return h('div', { class: 'stack' }, h('p', { class: 'muted' }, '點選就會出現在「換動作」最上面，再點一次取消。'), list, button('完成', close, 'big primary'));
+    return h('div', { class: 'stack' }, h('p', { class: 'muted' }, exercise.kind === 'pilates' ? '點選就會出現在「換動作」最上面，再點一次取消。' : '點選就會出現在「換動作」最上面，再點一次取消。沒點的照「同類別、同單雙側」再「同部位、同單雙側」自動排。'), list, button('完成', close, 'big primary'));
   }, { wide: true });
 }
 
@@ -534,7 +534,7 @@ function editSheet(exercise, { onDone } = {}) {
         store.save('exercises', { ...exercise, pinned: !exercise.pinned });
         done();
       }, ''),
-      inLibrary && button(`設定替代動作（${(exercise.alternatives || []).length}）`, () => { close(); alternativesSheet(store.get('exercises', exercise.id) || exercise); }, ''),
+      inLibrary && button(`設定替代動作（${(exercise.alternatives || []).length || '自動排'}）`, () => { close(); alternativesSheet(store.get('exercises', exercise.id) || exercise); }, ''),
       retire && holdButton(`刪除${staffName(owner)}的這個動作`, () => {
         store.retireExercise(exercise.id);
         done();
