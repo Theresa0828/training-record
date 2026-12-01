@@ -13,11 +13,12 @@ import { feedbackSection } from './feedback.js';
 export const DEFAULT_PALETTE = 'mint';
 export const PALETTES = [
   ['mint', '砂色＋森林綠', ['#F1EEE3', '#B4E5CC', '#41775C', '#A85A45']],
-  ['bordeaux', '砂色＋酒紅', ['#E2DBBE', '#D5D6AA', '#987D7C', '#420C14']],
-  ['slate', '砂色＋灰藍', ['#E2DBBE', '#D5D6AA', '#9D858D', '#6C809A']],
-  // 2026-12-01: the milk-tea teal kept from the brand round, and the one made from the user's color1.png (the color.png one was dropped the same day).
+  // 2026-12-01: the milk-tea teal kept from the brand round (砂色＋酒紅、砂色＋灰藍 and the color.png / color1.png ones were dropped the same day).
   ['teal', '奶茶＋湖水綠', ['#EEE8E1', '#DDE5CF', '#0F6F6C', '#A2452F']],
-  ['clay', '薄荷灰＋磚紅', ['#EDF2EF', '#F6E7BE', '#B5573A', '#8E3B46']],
+  // 2026-12-01: three from the user's color2.png, used like its ticket-app samples.
+  ['sandbrick', '砂色＋磚橘', ['#F7F1E4', '#DCE3E2', '#B0503A', '#A52E45']],
+  ['navy', '灰綠＋海軍藍', ['#EEF1F0', '#F1E6CC', '#2B5278', '#A52E45']],
+  ['stone', '砂色＋石板綠', ['#F6F0E3', '#EFE2C2', '#4E6467', '#A52E45']],
 ];
 
 /** A palette saved by an older version may no longer exist; fall back to the default. */

@@ -33,10 +33,6 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: light;
 }
-[data-palette="bordeaux"] {
-  --primary: #420C14; --primary-text: #420C14; --on-primary: #FCFBF6; --next: #987D7C; --next-soft: #EFE3DB; --done: #D5D6AA;
-  --line-strong: #987D7C;
-}
 /* 砂色＋森林綠 (2026-11-07): sand ground and outlined cards with a forest-green next step, mint for done,
    and a soft terracotta for pain and hard effort so students never read the report as a warning. */
 [data-palette="mint"] {
@@ -49,18 +45,15 @@
   --card-shadow: inset 0 0 0 1.5px #E2DBBE, 0 1px 2px rgba(54, 49, 31, .05), 0 8px 22px rgba(54, 49, 31, .07);
 }
 /* Its layout touches: a soft land with a wavy edge behind the top of every screen, and pill-shaped chips and main buttons. */
-[data-palette="mint"] body::before, [data-palette="teal"] body::before, [data-palette="clay"] body::before {
+[data-palette="mint"] body::before, [data-palette="teal"] body::before, [data-palette="sandbrick"] body::before, [data-palette="navy"] body::before, [data-palette="stone"] body::before {
   content: ""; position: fixed; left: 0; right: 0; top: 0; height: 150px; z-index: 0; pointer-events: none; background: var(--land);
   -webkit-mask: linear-gradient(#000, #000) top / 100% 110px no-repeat, radial-gradient(62px 40px at 50% 0, #000 98%, transparent) 0 110px / 124px 40px repeat-x;
   mask: linear-gradient(#000, #000) top / 100% 110px no-repeat, radial-gradient(62px 40px at 50% 0, #000 98%, transparent) 0 110px / 124px 40px repeat-x;
 }
-[data-palette="mint"] #app, [data-palette="teal"] #app, [data-palette="clay"] #app { position: relative; z-index: 1; }
+[data-palette="mint"] #app, [data-palette="teal"] #app, [data-palette="sandbrick"] #app, [data-palette="navy"] #app, [data-palette="stone"] #app { position: relative; z-index: 1; }
 [data-palette="mint"] .btn.primary, [data-palette="mint"] .chip-btn,
-[data-palette="teal"] .btn.primary, [data-palette="clay"] .btn.primary,
-[data-palette="teal"] .chip-btn, [data-palette="clay"] .chip-btn { border-radius: 999px; }
-[data-palette="slate"] {
-  --primary: #414535; --primary-text: #414535; --on-primary: #FCFBF6; --next: #6C809A; --next-soft: #E3E4DC; --done: #D5D6AA;
-}
+[data-palette="teal"] .btn.primary, [data-palette="sandbrick"] .btn.primary, [data-palette="navy"] .btn.primary, [data-palette="stone"] .btn.primary,
+[data-palette="teal"] .chip-btn, [data-palette="sandbrick"] .chip-btn, [data-palette="navy"] .chip-btn, [data-palette="stone"] .chip-btn { border-radius: 999px; }
 /* The newer palettes are built 60-30-10: 60 = one calm ground scale (bg, cards, lines from a single hue), 30 = dark text,
    10 = one accent, only on the main button and the next step. Pain is always wine (CLAUDE.md: 酒紅＝疼痛與禁忌), shown as a
    white card or row with a wine line, never a pink fill (2026-12-01 user: the pink fill clashed with the ground). */
@@ -74,19 +67,40 @@
   --done: #DDE5CF; --on-done: #3A332D; --done-strong: #5B6F3E;
   --card-shadow: inset 0 0 0 1px #E2D9CF, 0 1px 2px rgba(58, 51, 45, .04), 0 6px 18px rgba(58, 51, 45, .06);
 }
-/* 薄荷灰＋磚紅 (2026-12-01, from color1.png #BED7D1 #F2CD78 #BF9E71 #D88760 #BC6446, used like its grey-green sample):
-   a cool mint-grey ground and land, the brick as the main button with white text, butter yellow for done. */
-[data-palette="clay"] {
-  --bg: #EDF2EF; --surface: #FCFDFC; --fg: #2E3532; --muted: #56605B; --line: #D6E3DE; --soft: #E6EEEA;
-  --line-strong: #7E8C86; --land: #BED7D1;
-  --primary: #B5573A; --primary-text: #A44E33; --on-primary: #FFFFFF; --next: #B5573A; --next-soft: #F8E3D9;
-  --alert: #8E3B46; --on-alert: #FCFDFC; --alert-soft: #F1E4E2; --on-alert-soft: #7E3039; --alert-line: #CFA0A6;
-  --effort-low: #7E8C86; --effort-mid: #BF9E71; --effort-high: #8E3B46;
-  --done: #F6E7BE; --on-done: #2E3532; --done-strong: #7A5E2A;
-  --card-shadow: inset 0 0 0 1px #D6E3DE, 0 1px 2px rgba(46, 53, 50, .04), 0 6px 18px rgba(46, 53, 50, .06);
+/* color2.png (2026-12-01: #A52E45 wine, #2B5278 navy, #61787B slate, #EAD8B1 sand, #BF5C45 brick), three palettes used
+   like the user's ticket-app samples. Pain stays the sample's wine as a white card with a wine line in all three. */
+/* 砂色＋磚橘: the sand sample, white cards, the brick "Save Changes" button (deepened so white text reads), slate for done marks. */
+[data-palette="sandbrick"] {
+  --bg: #F7F1E4; --surface: #FFFDF8; --fg: #33302A; --muted: #5C5546; --line: #EADFC6; --soft: #F5EDDC;
+  --line-strong: #8C8169; --land: #EAD8B1;
+  --primary: #B0503A; --primary-text: #A44A35; --on-primary: #FFFFFF; --next: #B0503A; --next-soft: #F7E2D8;
+  --alert: #A52E45; --on-alert: #FFFDF8; --alert-soft: #F2E2DF; --on-alert-soft: #8E2639; --alert-line: #D3A0AA;
+  --effort-low: #8C8169; --effort-mid: #4E6467; --effort-high: #A52E45;
+  --done: #DCE3E2; --on-done: #33302A; --done-strong: #4E6467;
+  --card-shadow: inset 0 0 0 1px #EADFC6, 0 1px 2px rgba(51, 48, 42, .04), 0 6px 18px rgba(51, 48, 42, .06);
 }
-[data-palette="teal"] .stat-card.is-alert, [data-palette="clay"] .stat-card.is-alert, [data-palette="teal"] .first-card.is-alert, [data-palette="clay"] .first-card.is-alert { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert-line), var(--card-shadow); }
-[data-palette="teal"] .hero-note.is-alert, [data-palette="clay"] .hero-note.is-alert, [data-palette="teal"] .banner, [data-palette="clay"] .banner, [data-palette="teal"] .pain-previous, [data-palette="clay"] .pain-previous, [data-palette="teal"] .warn-text, [data-palette="clay"] .warn-text, [data-palette="teal"] .vital.is-marked, [data-palette="clay"] .vital.is-marked, [data-palette="teal"] .chip-alert, [data-palette="clay"] .chip-alert { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert-line); }
+/* 灰綠＋海軍藍: the slate sample as a pale grey-green ground and land, navy main button (its "GET APP"), sand for done. */
+[data-palette="navy"] {
+  --bg: #EEF1F0; --surface: #FCFDFD; --fg: #27313A; --muted: #4F5B5D; --line: #D5DEDD; --soft: #E7ECEB;
+  --line-strong: #6F8285; --land: #C9D4D3;
+  --primary: #2B5278; --primary-text: #2B5278; --on-primary: #FFFFFF; --next: #2B5278; --next-soft: #DFE7F0;
+  --alert: #A52E45; --on-alert: #FCFDFD; --alert-soft: #F2E2E2; --on-alert-soft: #8E2639; --alert-line: #D3A0AA;
+  --effort-low: #6F8285; --effort-mid: #2B5278; --effort-high: #A52E45;
+  --done: #F1E6CC; --on-done: #27313A; --done-strong: #7A6230;
+  --card-shadow: inset 0 0 0 1px #D5DEDD, 0 1px 2px rgba(39, 49, 58, .04), 0 6px 18px rgba(39, 49, 58, .06);
+}
+/* 砂色＋石板綠: sand ground under a pale slate land, the slate "View ticket" button deepened for white text, sand for done. */
+[data-palette="stone"] {
+  --bg: #F6F0E3; --surface: #FFFDF8; --fg: #2F3331; --muted: #575B55; --line: #E6DCC5; --soft: #F3ECDC;
+  --line-strong: #7E8A86; --land: #D6DFDE;
+  --primary: #4E6467; --primary-text: #4E6467; --on-primary: #FFFFFF; --next: #4E6467; --next-soft: #E1E8E7;
+  --alert: #A52E45; --on-alert: #FFFDF8; --alert-soft: #F2E2DF; --on-alert-soft: #8E2639; --alert-line: #D3A0AA;
+  --effort-low: #8C8169; --effort-mid: #4E6467; --effort-high: #A52E45;
+  --done: #EFE2C2; --on-done: #2F3331; --done-strong: #7A6230;
+  --card-shadow: inset 0 0 0 1px #E6DCC5, 0 1px 2px rgba(47, 51, 49, .04), 0 6px 18px rgba(47, 51, 49, .06);
+}
+[data-palette="teal"] .stat-card.is-alert, [data-palette="sandbrick"] .stat-card.is-alert, [data-palette="navy"] .stat-card.is-alert, [data-palette="stone"] .stat-card.is-alert, [data-palette="teal"] .first-card.is-alert, [data-palette="sandbrick"] .first-card.is-alert, [data-palette="navy"] .first-card.is-alert, [data-palette="stone"] .first-card.is-alert { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert-line), var(--card-shadow); }
+[data-palette="teal"] .hero-note.is-alert, [data-palette="sandbrick"] .hero-note.is-alert, [data-palette="navy"] .hero-note.is-alert, [data-palette="stone"] .hero-note.is-alert, [data-palette="teal"] .banner, [data-palette="sandbrick"] .banner, [data-palette="navy"] .banner, [data-palette="stone"] .banner, [data-palette="teal"] .pain-previous, [data-palette="sandbrick"] .pain-previous, [data-palette="navy"] .pain-previous, [data-palette="stone"] .pain-previous, [data-palette="teal"] .warn-text, [data-palette="sandbrick"] .warn-text, [data-palette="navy"] .warn-text, [data-palette="stone"] .warn-text, [data-palette="teal"] .vital.is-marked, [data-palette="sandbrick"] .vital.is-marked, [data-palette="navy"] .vital.is-marked, [data-palette="stone"] .vital.is-marked, [data-palette="teal"] .chip-alert, [data-palette="sandbrick"] .chip-alert, [data-palette="navy"] .chip-alert, [data-palette="stone"] .chip-alert { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert-line); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* The page itself never moves: only #app scrolls inside it, so bars and the screen cannot slide away. */
@@ -920,7 +934,7 @@ textarea.input.class-goal-input { min-height: 64px; font-size: 20px; line-height
 /* The pinned name bar sits on the green land in 砂色＋森林綠, so the land shows through instead of a sand stripe. */
 [data-palette="mint"] .record .topbar, [data-palette="mint"] .overview .topbar, [data-palette="mint"] .library-kinds, [data-palette="mint"] .students-kinds,
 [data-palette="teal"] .record .topbar, [data-palette="teal"] .overview .topbar, [data-palette="teal"] .library-kinds, [data-palette="teal"] .students-kinds,
-[data-palette="clay"] .record .topbar, [data-palette="clay"] .overview .topbar, [data-palette="clay"] .library-kinds, [data-palette="clay"] .students-kinds { background: var(--land); }
+[data-palette="sandbrick"] .record .topbar, [data-palette="navy"] .record .topbar, [data-palette="stone"] .record .topbar, [data-palette="sandbrick"] .overview .topbar, [data-palette="navy"] .overview .topbar, [data-palette="stone"] .overview .topbar, [data-palette="sandbrick"] .library-kinds, [data-palette="navy"] .library-kinds, [data-palette="stone"] .library-kinds, [data-palette="sandbrick"] .students-kinds, [data-palette="navy"] .students-kinds, [data-palette="stone"] .students-kinds { background: var(--land); }
 .panel .equipment > .field > .stepper-label { display: none; }
 .panel .equip-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(58px, 1fr); overflow-x: auto; scrollbar-width: none; }
 .panel .btn.equip-btn { min-height: 58px; padding-block: 4px; }
