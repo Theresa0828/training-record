@@ -11,7 +11,7 @@ import {
   canDeleteStudent, isRestorable, SEEN_GAP_MS, ownsClass, planIdFor, deviceSummary, leftText, mayEditExercise, PERSONAL_OPTION_TYPES, optionOwner,
 } from './core.js';
 import { currentLogin, saveLogin, updateLogin, forgetLogin, loginRequiredReason } from './identity.js';
-import { call, connection, isConnected, syncNow, syncSoon, countWaiting, onWaitingChange } from './sync.js';
+import { call, connection, isConnected, bookingsBelongTo, syncNow, syncSoon, countWaiting, onWaitingChange } from './sync.js';
 import { logSheet } from './accesslog.js';
 
 export function team() {
@@ -148,6 +148,8 @@ export function onSignedIn(listener) {
 
 function keepLogin(person, code, remember) {
   saveLogin({ id: person.id, code: normalizeLoginCode(code), name: person.name, role: person.role }, remember);
+  // The bookings shown were the last colleague's; this one's own calendars are read at the sync below (v56).
+  bookingsBelongTo(person.id);
   for (const listener of signedIn) listener(person);
   syncNow();
 }
@@ -202,6 +204,7 @@ async function switchUser() {
 
 export function signOut() {
   forgetLogin('switch');
+  bookingsBelongTo('');
   tab('login');
 }
 

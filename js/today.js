@@ -1,7 +1,7 @@
 import { h, button, go, tab, tabBar, refreshView } from './dom.js';
 import * as store from './store.js';
-import { dateKey, chosenCalendars, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory } from './core.js';
-import { currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
+import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory } from './core.js';
+import { calendarsHere, currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
 import { me, team, mine, myPlan, joinStudent, canRestore } from './team.js';
@@ -232,7 +232,7 @@ export function todayView() {
   const need = calendar.filter((item) => item.state === 'need');
   const connected = isConnected();
   const demo = store.getMeta('demoLoaded');
-  const noCalendar = connected && !chosenCalendars(store.getMeta('calendarIds'), store.getMeta('calendarId')).length;
+  const noCalendar = connected && !calendarsHere().ids.length;
   const status = currentStatus();
   const waiting = waitingNow();
 

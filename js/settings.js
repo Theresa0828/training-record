@@ -1,13 +1,13 @@
-import { APP_VERSION, chosenCalendars, CALENDAR_KINDS, guessCalendarKind } from './core.js';
+import { APP_VERSION, CALENDAR_KINDS, guessCalendarKind } from './core.js';
 import { h, button, tabBar, confirmSheet, openSheet, refreshView, toast } from './dom.js';
 import * as store from './store.js';
 import { icon } from './icons.js';
-import { call, currentStatus, isConnected, parsePairingCode, photosWaitingForScript, syncNow, countWaiting, waitingTotal } from './sync.js';
+import { call, calendarsHere, saveCalendars, currentStatus, isConnected, parsePairingCode, photosWaitingForScript, syncNow, countWaiting, waitingTotal } from './sync.js';
 import { recordStatus, recordStatusText } from './fullrecord.js';
 import { signaturePad } from './record.js';
 import { loadDemo, clearDemo } from './demo.js';
 import { teamSection, signInWithCode, showingFreshCode } from './team.js';
-import { forgetLogin } from './identity.js';
+import { forgetLogin, currentLogin } from './identity.js';
 import { feedbackSection } from './feedback.js';
 
 export const DEFAULT_PALETTE = 'mint';
@@ -37,18 +37,18 @@ function connectSection() {
     message.textContent = '讀取日曆中';
     try {
       const data = await call('calendars');
-      const selected = chosenCalendars(store.getMeta('calendarIds'), store.getMeta('calendarId'));
-      message.textContent = selected.length ? `已選 ${selected.length} 本日曆。皮拉提斯和重訓分開的話，兩本都點。` : '請點存放預約的日曆，可以選好幾本';
+      const { ids: selected, kinds } = calendarsHere();
+      const own = calendarsHere().own && currentLogin()?.name;
+      // On an iPad taken in turns each colleague reads their own calendars (2026-12-02, v56).
+      const whose = own ? `這是${own}自己的日曆，換到別台 iPad 登入也一樣。` : '';
+      message.textContent = (selected.length ? `已選 ${selected.length} 本日曆。皮拉提斯和重訓分開的話，兩本都點。` : '請點存放預約的日曆，可以選好幾本。') + whose;
       // Several calendars can be on at once; a tap turns one on or off (2026-11-11). Each one that is on
       // says what it holds: Pilates, strength, or the shared company calendar with the teacher's name in titles (2026-11-12).
-      const kinds = { ...(store.getMeta('calendarKinds', {}) || {}) };
       calendars.replaceChildren(...data.calendars.map((calendar) => {
         const on = selected.includes(calendar.id);
         const toggle = button([h('span', { class: `cal-check${on ? ' is-on' : ''}`, 'aria-hidden': 'true' }, on ? icon('check') : null), calendar.name], () => {
           const next = on ? selected.filter((id) => id !== calendar.id) : [...selected, calendar.id];
-          if (!on && !kinds[calendar.id]) store.setMeta('calendarKinds', { ...kinds, [calendar.id]: guessCalendarKind(calendar.name) });
-          store.setMeta('calendarIds', next);
-          store.setMeta('calendarId', next[0] || null);
+          saveCalendars(next, !on && !kinds[calendar.id] ? { ...kinds, [calendar.id]: guessCalendarKind(calendar.name) } : kinds);
           toast(on ? `不再讀取 ${calendar.name}` : `已加入 ${calendar.name}`);
           syncNow();
           loadCalendars();
@@ -58,7 +58,7 @@ function connectSection() {
         const choose = h('div', { class: 'cal-kind', role: 'group', 'aria-label': `${calendar.name}裡的課` },
           h('span', { class: 'muted small' }, '這本是'),
           h('span', { class: 'chip-seg' }, CALENDAR_KINDS.map(([value, label]) => button(label, () => {
-            store.setMeta('calendarKinds', { ...kinds, [calendar.id]: value });
+            saveCalendars(selected, { ...kinds, [calendar.id]: value });
             toast(`${calendar.name}：${label}`);
             syncNow();
             loadCalendars();
@@ -72,12 +72,13 @@ function connectSection() {
   }
 
   // Right after pairing the calendar is the only thing left to do, so offer it without another tap.
-  if (connected && !chosenCalendars(store.getMeta('calendarIds'), store.getMeta('calendarId')).length) loadCalendars();
+  if (connected && !calendarsHere().ids.length) loadCalendars();
 
   return h('section', { class: 'stack settings-card' },
     h('h2', {}, 'Google 連線'),
     connected ? [
-      h('p', {}, `已連線，老師姓名：${conn.teacher || '未設定'}`),
+      // With colleagues, who is using this device shows under 同事與登入碼; the name given when pairing would mislead (v56).
+      h('p', {}, currentLogin() ? '已連線' : `已連線，老師姓名：${conn.teacher || '未設定'}`),
       h('div', { class: `status${currentStatus().state === 'error' ? ' warn' : ''}`, 'data-sync-status': true }, currentStatus().message),
       h('p', { class: `status${recordStatus().problem ? ' warn' : ''}`, 'data-record-status': true }, recordStatusText()),
       (photosWaitingForScript() > 0 || recordStatus().scriptOld) && scriptUpdateHelp(),

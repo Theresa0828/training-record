@@ -1,6 +1,6 @@
 // Talks to the Apps Script on the teacher's Google account. Runs only in the background.
 import * as store from './store.js';
-import { mergeRecords, mergeStudent, sameStudent, fileForRecord, collectionForFile, bookingsFromEvent, keepSampleBookings, dateKey, chosenCalendars, mergeCalendarEvents, photoFileName, mediaFolderName, mediaExtension, isVideo, decodePairing, sendsNow, waitingSummary, othersWaitingText, staffList, newId, APP_VERSION, LATE_UPLOAD_MS } from './core.js';
+import { mergeRecords, mergeStudent, sameStudent, fileForRecord, collectionForFile, bookingsFromEvent, keepSampleBookings, dateKey, calendarChoice, calendarChoiceId, firstAdminId, signedInStaff, mergeCalendarEvents, photoFileName, mediaFolderName, mediaExtension, isVideo, decodePairing, sendsNow, waitingSummary, othersWaitingText, staffList, newId, APP_VERSION, LATE_UPLOAD_MS } from './core.js';
 import { currentLogin, updateLogin, forgetLogin, loginRequiredReason } from './identity.js';
 
 const statusListeners = new Set();
@@ -41,6 +41,41 @@ export function connection() {
 
 export function isConnected() {
   return !!connection();
+}
+
+/**
+ * The calendars 今日 reads on this device (2026-12-02, v56): whoever is signed in brings their own, so an iPad taken
+ * in turns never shows one teacher's bookings to the next. Before colleagues, this device's own choice as before.
+ */
+export function calendarsHere() {
+  return calendarChoice(store.all('options'), currentLogin(), { ids: store.getMeta('calendarIds') || (store.getMeta('calendarId') ? [store.getMeta('calendarId')] : []), kinds: store.getMeta('calendarKinds', {}) });
+}
+
+/** Saves the calendars and what each holds: as the signed-in colleague's own, synced, or for this device alone. */
+export function saveCalendars(ids, kinds) {
+  const here = calendarsHere();
+  const login = currentLogin();
+  if (here.own && login?.id) {
+    const id = calendarChoiceId(login.id);
+    store.save('options', { ...(store.get('options', id) || {}), id, type: 'mycal', staffId: login.id, calendarIds: ids, calendarKinds: kinds, deleted: false });
+    return;
+  }
+  store.setMeta('calendarIds', ids);
+  store.setMeta('calendarId', ids[0] || null);
+  store.setMeta('calendarKinds', kinds);
+}
+
+/**
+ * The bookings on this device are one colleague's. When someone else signs in, or everyone signs out, they go at
+ * once, before the next calendar read. A device from before v56 kept them unmarked: the first admin's, or nobody's.
+ */
+export function bookingsBelongTo(staffId) {
+  const owner = store.getMeta('eventsFor', null);
+  const staff = staffList(store.all('options'));
+  const adopt = owner === null && (!staffId || staffId === firstAdminId(staff));
+  if (owner !== staffId && !adopt) store.replaceEvents(keepSampleBookings([], store.all('events')));
+  if (owner !== staffId) store.setMeta('eventsFor', staffId);
+  if (owner !== staffId) calendarSignature = null;
 }
 
 /**
@@ -357,18 +392,30 @@ export async function photoBlob(photo) {
 }
 
 async function syncCalendar() {
-  const ids = chosenCalendars(store.getMeta('calendarIds'), store.getMeta('calendarId'));
-  if (!ids.length) return;
+  const loginId = currentLogin()?.id || '';
+  bookingsBelongTo(loginId);
+  const { ids, kinds, own } = calendarsHere();
+  // What the first admin chose on this device before colleagues becomes theirs, so their other devices get it too.
+  if (own && loginId && ids.length && !store.get('options', calendarChoiceId(loginId))) saveCalendars(ids, kinds);
+  if (!ids.length) {
+    // No calendar for whoever uses this device now: nothing booked shows, rather than someone else's (v56).
+    if (store.all('events').some((e) => !e.demo)) store.replaceEvents(keepSampleBookings([], store.all('events')));
+    return;
+  }
   const today = dateKey();
-  const { teacher } = connection();
+  // The company calendar's titles carry the teacher's name: a colleague's own name, or the one given when pairing.
+  const staff = staffList(store.all('options'));
+  const who = signedInStaff(staff, currentLogin());
+  const teacher = who && who.id !== firstAdminId(staff) ? who.name : connection().teacher;
   // All or nothing: if one calendar cannot be read, the bookings already shown stay instead of half vanishing.
   // Each calendar is Pilates, strength, or the shared company one whose titles carry the teacher's name (2026-11-12).
-  const kinds = store.getMeta('calendarKinds', {}) || {};
   const lists = await Promise.all(ids.map((calendarId) => {
     const kind = kinds[calendarId] || 'shared';
     return call('events', { calendarId, from: today, all: kind !== 'shared' })
       .then((data) => data.events.map((event) => ({ ...event, calendarKind: kind })));
   }));
+  // Someone else signed in while the calendars were read: these bookings are not theirs.
+  if ((currentLogin()?.id || '') !== loginId) return;
   const events = mergeCalendarEvents(lists);
   const signature = JSON.stringify(events.map((e) => [e.id, e.date, e.time, e.title]));
   const changed = calendarSignature !== null && signature !== calendarSignature;

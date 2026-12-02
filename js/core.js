@@ -107,6 +107,33 @@ export function chosenCalendars(ids, oldId) {
   return [...new Set(list.filter((id) => typeof id === 'string' && id))];
 }
 
+/**
+ * Each colleague's own calendars (2026-12-02, v56): on an iPad taken in turns, 今日 reads the calendars of whoever is
+ * signed in, and they follow that colleague to every device. Kept in options as type 'mycal', id mc_<staff id>.
+ */
+export function calendarChoiceId(staffId) {
+  return `mc_${staffId}`;
+}
+
+/**
+ * The calendars to read here: { ids, kinds, own }. `device` is this device's own choice ({ ids, kinds }), the only
+ * one before colleagues. Signed in, it is the colleague's synced choice; the first admin's falls back to the device's
+ * until theirs is saved, since what was chosen before colleagues was theirs. With colleagues and nobody signed in,
+ * none: one teacher's bookings must never reach the next one's 今日. `own` says the choice should be saved as theirs.
+ */
+export function calendarChoice(options, login, device) {
+  const staff = staffList(options);
+  const who = signedInStaff(staff, login);
+  if (!who) {
+    if (multiUserOn(staff) || login) return { ids: [], kinds: {}, own: false };
+    return { ids: chosenCalendars(device?.ids), kinds: { ...(device?.kinds || {}) }, own: false };
+  }
+  const saved = options.find((o) => o.id === calendarChoiceId(who.id) && o.type === 'mycal' && !o.deleted);
+  if (saved) return { ids: chosenCalendars(saved.calendarIds), kinds: { ...(saved.calendarKinds || {}) }, own: true };
+  if (who.id === firstAdminId(staff)) return { ids: chosenCalendars(device?.ids), kinds: { ...(device?.kinds || {}) }, own: true };
+  return { ids: [], kinds: {}, own: true };
+}
+
 /** One list from every calendar: the same booking shared into two calendars counts once, in time order. */
 export function mergeCalendarEvents(lists) {
   const byId = new Map();
@@ -1530,7 +1557,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v55';
+export const APP_VERSION = 'v56';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
