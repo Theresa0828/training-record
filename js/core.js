@@ -206,9 +206,25 @@ export function guessCalendarKind(name) {
 
 // What colleagues write around a name (2026-11-24 第四輪表單): notes always come after the full name, either stuck
 // to it (陳小小女士) or after a space (黃中中女士 會員, 盧OOO 盧姊 VIP). They are dropped and never shown.
-const NAME_NOTES = /(會員|VIP|家屬|顧問)$/i;
-const HONORIFICS = /(女士|先生|小姐)$/;
+// 2026-12-02 the user added VVIP, 舊生, 董事長 and 老師.
+const NAME_NOTES = /(會員|V?VIP|家屬|顧問|舊生|董事長)$/i;
+const HONORIFICS = /(女士|先生|小姐|老師)$/;
+// A whole word that is only one of these is never the name, even when it comes first (VVIP 王小明).
+const NOTE_WORD = /^(會員|V?VIP|家屬|顧問|舊生|董事長|女士|先生|小姐|老師)$/i;
 const LATIN_WORD = /^[A-Za-z][A-Za-z.'’-]*$/;
+// Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal.
+const NO_CLASS = /可排|吃飯|\bSONO\b/i;
+const DASHES = /[-－—–]/g;
+
+/**
+ * The colleagues' short ways of writing leave (2026-12-02): (假-病) and 病假- are 病假, (假-事) and 事假- are 事假,
+ * (假-遊), 出遊假- and (假-國) are 出遊, (假-師) is the teacher's own leave. Anything else stays as written.
+ */
+const LEAVE_WORDS = { '假-病': '病假', 病假: '病假', '假-事': '事假', 事假: '事假', '假-遊': '出遊', 出遊假: '出遊', 出遊: '出遊', '假-國': '出遊', '假-師': '老師休假' };
+export function leaveReason(text) {
+  const raw = String(text || '').replace(/\s+/g, '').replace(DASHES, '-');
+  return LEAVE_WORDS[raw] || raw;
+}
 
 /**
  * One person in a title. A change such as 病假 may come first in brackets, sometimes only the closing one
@@ -219,19 +235,24 @@ function parseTitlePerson(part) {
   let text = String(part || '').trim();
   let change = '';
   const bracket = text.match(/^[（(]?\s*([^（）()\s]{1,8})\s*[）)]\s*/);
-  if (bracket) {
-    change = bracket[1];
-    text = text.slice(bracket[0].length);
+  // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明.
+  const dashed = !bracket && (text.match(/^(假\s*[-－—–]\s*[病事遊國師])[\s\-－—–]*/) || text.match(/^([^\s（）()\-－—–]{1,3}假)\s*[-－—–]\s*/));
+  const found = bracket || dashed;
+  if (found) {
+    change = leaveReason(found[1]);
+    text = text.slice(found[0].length);
   }
   const words = text.split(/[\s　]+/).filter(Boolean);
+  while (words.length > 1 && NOTE_WORD.test(words[0])) words.shift();
   if (!words.length) return null;
   let name = words.shift();
-  while (LATIN_WORD.test(name.split(' ').pop()) && words.length && LATIN_WORD.test(words[0]) && !/^vip$/i.test(words[0])) name += ` ${words.shift()}`;
+  while (LATIN_WORD.test(name.split(' ').pop()) && words.length && LATIN_WORD.test(words[0]) && !/^v?vip$/i.test(words[0])) name += ` ${words.shift()}`;
   let birthday = '';
   for (;;) {
     const stuck = name.match(/^(.+?)(\d{4})$/);
     if (stuck) { birthday = birthday || stuck[2]; name = stuck[1]; continue; }
-    const shorter = name.replace(NAME_NOTES, '').replace(HONORIFICS, '').trim();
+    // A comma or colon left behind (王小明，0828) is not part of the name either.
+    const shorter = name.replace(/[，,、。:：;；]+$/, '').replace(NAME_NOTES, '').replace(HONORIFICS, '').trim();
     // A name is at least two characters, so 林先生 alone stays as it is.
     if (shorter !== name && shorter.length >= 2) { name = shorter; continue; }
     break;
@@ -242,14 +263,22 @@ function parseTitlePerson(part) {
 }
 
 /**
- * A title on the teacher's own calendar. 可排 marks a slot still open for booking: it is no class and is not shown.
- * A 1:2 class has two names split by / (王小明/陳小小). Returns null when a name cannot be read.
+ * A title on the teacher's own calendar. 可排 marks a slot still open for booking: it is no class and is not shown;
+ * so are SONO and 吃飯, and the teacher's own leave with no student ((假-師) alone).
+ * A 1:2 class has two names split by / (王小明/陳小小), or starts with 一對二 and splits them by 、 (一對二❗️王小明、陳小小).
+ * Returns null when a name cannot be read.
  */
 export function parseOwnTitle(title) {
-  const text = String(title || '').replace(/【[^】]*】/g, '').trim();
+  let text = String(title || '').replace(/【[^】]*】/g, '').trim();
   if (!text) return null;
-  if (/^可排/.test(text)) return { open: true, people: [] };
-  const people = text.split(/[/／]/).map(parseTitlePerson);
+  if (NO_CLASS.test(text)) return { open: true, people: [] };
+  if (/^[（(]?\s*假\s*[-－—–]\s*師\s*[）)]?\s*$/.test(text)) return { open: true, people: [] };
+  // 一對二 and the marks after it (❗️, ：, a space) come off; the names follow.
+  // Only then do 、 and commas split names, so a comma in any other title is not read as a second student.
+  const pairMark = /^一對二/.test(text);
+  text = text.replace(/^一對二[^\p{L}\p{N}（(]*/u, '');
+  if (!text) return null;
+  const people = text.split(pairMark ? /[/／、，,]/ : /[/／]/).map(parseTitlePerson);
   if (people.length > 2 || people.some((person) => !person)) return null;
   return { open: false, people };
 }
@@ -1557,7 +1586,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v56';
+export const APP_VERSION = 'v57';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
