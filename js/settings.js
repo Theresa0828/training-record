@@ -1,12 +1,12 @@
-import { APP_VERSION, CALENDAR_KINDS, guessCalendarKind } from './core.js';
-import { h, button, tabBar, confirmSheet, openSheet, refreshView, toast } from './dom.js';
+import { APP_VERSION, CALENDAR_KINDS, guessCalendarKind, canDeleteStudent, misreadStudents } from './core.js';
+import { h, button, holdButton, tabBar, confirmSheet, openSheet, refreshView, toast } from './dom.js';
 import * as store from './store.js';
 import { icon } from './icons.js';
 import { call, calendarsHere, saveCalendars, currentStatus, isConnected, parsePairingCode, photosWaitingForScript, syncNow, countWaiting, waitingTotal } from './sync.js';
 import { recordStatus, recordStatusText } from './fullrecord.js';
 import { signaturePad } from './record.js';
 import { loadDemo, clearDemo } from './demo.js';
-import { teamSection, signInWithCode, showingFreshCode } from './team.js';
+import { teamSection, signInWithCode, showingFreshCode, team, me } from './team.js';
 import { forgetLogin, currentLogin } from './identity.js';
 import { feedbackSection } from './feedback.js';
 
@@ -141,6 +141,57 @@ function scriptUpdateHelp() {
       h('p', { class: 'muted small' }, '網址和配對碼都不變，iPad 不用重新配對。更新程式不會動到 iPad 上和雲端裡的學生紀錄；雲端資料一律以比較新的那份為準，不會被舊資料蓋掉。')));
 }
 
+/**
+ * Before v57/v58 some calendar titles were read as students (事假-王小明, SONO, 可排) and got cards (2026-12-03).
+ * Only an admin sees this, only while such cards exist. They are deleted the usual way: 30 days to undo.
+ */
+function misreadSection() {
+  if (!canDeleteStudent(team(), me())) return null;
+  const { clear, keep } = misreadStudents(store.all('students'), store.all('sessions'));
+  if (!clear.length && !keep.length) return null;
+  return h('section', { class: 'stack settings-card' },
+    h('h2', {}, `讀錯日曆標題建出的學生卡（${clear.length + keep.length}）`),
+    h('p', { class: 'muted' }, '舊版把「事假-姓名」「SONO」「可排」這類日曆標題當成學生，多建了學生卡。新版不會再建，這裡一次清掉。'),
+    button('看清單', () => misreadSheet(), ''));
+}
+
+function misreadSheet() {
+  openSheet('讀錯標題建出的學生卡', (close) => {
+    const { clear, keep } = misreadStudents(store.all('students'), store.all('sessions'));
+    const chosen = new Set(clear.map((s) => s.id));
+    const area = h('div', { class: 'stack' });
+    function draw() {
+      const action = chosen.size
+        ? holdButton(`刪除 ${chosen.size} 張`, () => {
+          const ids = [...chosen];
+          ids.forEach((id) => store.deleteStudent(id, me()?.id || ''));
+          close();
+          refreshView();
+          toast(`已刪除 ${ids.length} 張學生卡，30 天內可以在學生清單最下面復原`, {
+            label: '復原',
+            run: () => { ids.forEach((id) => store.restoreStudent(id)); refreshView(); },
+          });
+        }, 'danger')
+        : clear.length > 0 && h('p', { class: 'muted' }, '沒有選到要刪的卡。');
+      // replaceChildren would print "false"; drop the parts this list does not have.
+      area.replaceChildren(...[
+        clear.length > 0 && h('p', {}, '這些卡沒有上課紀錄，點一下可以取消不刪。'),
+        clear.length > 0 && h('div', { class: 'pick-grid' }, clear.map((student) => button(student.name, () => {
+          if (chosen.has(student.id)) chosen.delete(student.id); else chosen.add(student.id);
+          draw();
+        }, 'pick', { 'aria-pressed': chosen.has(student.id) ? 'true' : 'false' }))),
+        keep.length > 0 && h('div', { class: 'stack-sm' },
+          h('h3', {}, `有上課紀錄或寫過學生資料，不會刪（${keep.length}）`),
+          h('p', { class: 'muted small' }, '打開這位學生，在學生資料用「這其實是舊學生」併到正確的學生。'),
+          h('ul', {}, keep.map((student) => h('li', {}, student.name)))),
+        clear.length > 0 && h('p', { class: 'muted small' }, '會一起藏起這些卡的負責老師和課表。30 天內可以在學生清單最下面的「最近刪除」復原。'),
+        action].filter(Boolean));
+    }
+    draw();
+    return area;
+  });
+}
+
 function signatureSection() {
   const saved = store.getMeta('coachSignature');
   return h('section', { class: 'stack settings-card' },
@@ -206,6 +257,6 @@ function dataSection() {
 export function settingsView() {
   return h('div', { class: 'screen has-tabs' },
     h('header', { class: 'topbar page-title' }, h('h1', {}, '設定')),
-    h('main', { class: 'page stack' }, feedbackSection(), connectSection(), teamSection(), signatureSection(), paletteSection(), dataSection()),
+    h('main', { class: 'page stack' }, feedbackSection(), connectSection(), teamSection(), misreadSection(), signatureSection(), paletteSection(), dataSection()),
     tabBar('settings'));
 }

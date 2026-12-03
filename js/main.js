@@ -153,16 +153,36 @@ async function boot() {
     // so reload as soon as the new release takes over, except during a class.
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloading) return;
-      if (currentView()?.name === 'record') {
-        toast('新版本已下載，下課後關掉分頁再開一次就會更新');
-        return;
-      }
+    let pending = false;
+    // Never in a class or while a student reads the report, and never under a teacher's fingers:
+    // not with a panel open or while typing. Those wait for a quiet moment instead.
+    const busy = () => ['record', 'report'].includes(currentView()?.name)
+      || document.querySelector('#sheet-root .sheet-overlay')
+      || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    const reloadWhenQuiet = () => {
+      if (!pending || reloading || busy()) return;
       reloading = true;
       location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      pending = true;
+      if (currentView()?.name === 'record') toast('新版本已下載，下課後會自動更新');
+      reloadWhenQuiet();
     });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    setInterval(reloadWhenQuiet, 5000);
+    navigator.serviceWorker.register('sw.js').then((registration) => {
+      // A tab left open for days never navigates, so the browser would not look for a new release by itself
+      // (2026-12-03). Look when the teacher comes back to the app, at most every 30 minutes, and once an hour.
+      let lastLook = Date.now();
+      const look = () => {
+        if (Date.now() - lastLook < 30 * 60 * 1000) return;
+        lastLook = Date.now();
+        registration.update().catch(() => {});
+      };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') look(); });
+      setInterval(look, 60 * 60 * 1000);
+    }).catch(() => {});
   }
 }
 

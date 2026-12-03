@@ -212,8 +212,8 @@ const HONORIFICS = /(女士|先生|小姐|老師)$/;
 // A whole word that is only one of these is never the name, even when it comes first (VVIP 王小明).
 const NOTE_WORD = /^(會員|V?VIP|家屬|顧問|舊生|董事長|女士|先生|小姐|老師)$/i;
 const LATIN_WORD = /^[A-Za-z][A-Za-z.'’-]*$/;
-// Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal.
-const NO_CLASS = /可排|吃飯|\bSONO\b/i;
+// Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal; a 討論會 (2026-12-03).
+const NO_CLASS = /可排|吃飯|討論會|\bSONO\b/i;
 const DASHES = /[-－—–]/g;
 
 /**
@@ -223,8 +223,15 @@ const DASHES = /[-－—–]/g;
 const LEAVE_WORDS = { '假-病': '病假', 病假: '病假', '假-事': '事假', 事假: '事假', '假-遊': '出遊', 出遊假: '出遊', 出遊: '出遊', '假-國': '出遊', '假-師': '老師休假' };
 export function leaveReason(text) {
   const raw = String(text || '').replace(/\s+/g, '').replace(DASHES, '-');
+  // 2026-12-03 the user: any 旅遊 or 旅假 is 出遊, and anything with off (魚off) is the teacher's own leave.
+  if (/off/i.test(raw)) return '老師休假';
+  // 特休 and 休假 are the teacher's own leave too (CLAUDE.md, 第十輪: 同事會寫休假／off／特休).
+  if (/特休|休假/.test(raw)) return '老師休假';
+  if (/旅遊|旅假/.test(raw)) return '出遊';
   return LEAVE_WORDS[raw] || raw;
 }
+// A word that is only leave, with no student: (事假, 旅遊假, 病假. Such a title cannot be read as a name.
+const LEAVE_ONLY = /^[（(]?\s*(?:假\s*[-－—–]\s*\S{1,2}|\S{0,3}假|\S{0,4}(?:off|特休))\s*[）)]?$/i;
 
 /**
  * One person in a title. A change such as 病假 may come first in brackets, sometimes only the closing one
@@ -232,18 +239,38 @@ export function leaveReason(text) {
  * A four-digit birthday may follow, stuck to the name or after a space. Everything else is a note.
  */
 function parseTitlePerson(part) {
-  let text = String(part || '').trim();
+  // 隔週 in front only says the student comes every other week (2026-12-03): it is a note, not leave.
+  let text = String(part || '').trim().replace(/^隔週\s*[-－—–]?\s*/, '');
   let change = '';
   const bracket = text.match(/^[（(]?\s*([^（）()\s]{1,8})\s*[）)]\s*/);
-  // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明.
-  const dashed = !bracket && (text.match(/^(假\s*[-－—–]\s*[病事遊國師])[\s\-－—–]*/) || text.match(/^([^\s（）()\-－—–]{1,3}假)\s*[-－—–]\s*/));
-  const found = bracket || dashed;
+  // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明, 魚off-王小明.
+  const dashed = !bracket && (text.match(/^(假\s*[-－—–]\s*[病事遊國師]|假\s*[-－—–]\s*旅遊)[\s\-－—–]*/)
+    || text.match(/^([^\s（）()\-－—–]{1,3}假|[^\s（）()\-－—–]{0,4}(?:off|特休))(?:\s*[-－—–]\s*|\s+)/i));
+  // Only the opening bracket, then a space or nothing: (事假 王小明, (事假.
+  const opened = !bracket && !dashed && text.match(/^[（(]\s*([^（）()\s]{1,8})(?:\s+|$)/);
+  const found = bracket || dashed || opened;
   if (found) {
     change = leaveReason(found[1]);
     text = text.slice(found[0].length);
   }
+  // 2026-12-03 the user: whatever is inside brackets is never the name, with both brackets or only one,
+  // full- or half-width. Later in the title it is a note (王小明（盧姊）), or the leave when it reads as one (王小明(事假)).
+  const notes = [];
+  text = text.replace(/[（(]([^（）()]*)[）)]/g, (_, inside) => { notes.push(inside); return ' '; })
+    .replace(/[（(]([^（）()]*)$/, (_, inside) => { notes.push(inside); return ' '; })
+    .replace(/^([^（）()]*)[）)]/, (_, inside) => { notes.push(inside); return ' '; })
+    .replace(/[（）()]/g, ' ');
+  if (!change) {
+    const leave = notes.map((note) => note.trim()).find((note) => note && LEAVE_ONLY.test(note));
+    if (leave) change = leaveReason(leave);
+  }
   const words = text.split(/[\s　]+/).filter(Boolean);
   while (words.length > 1 && NOTE_WORD.test(words[0])) words.shift();
+  // Leave written after the name with a space (王小明 特休, 王小明 事假) is the change, not a note to drop.
+  if (!change) {
+    const leave = words.slice(1).find((word) => LEAVE_ONLY.test(word));
+    if (leave) change = leaveReason(leave);
+  }
   if (!words.length) return null;
   let name = words.shift();
   while (LATIN_WORD.test(name.split(' ').pop()) && words.length && LATIN_WORD.test(words[0]) && !/^v?vip$/i.test(words[0])) name += ` ${words.shift()}`;
@@ -258,7 +285,7 @@ function parseTitlePerson(part) {
     break;
   }
   if (!birthday) birthday = words.find((word) => /^\d{4}$/.test(word)) || '';
-  if (!name || name.length > 12) return null;
+  if (!name || name.length > 12 || LEAVE_ONLY.test(name)) return null;
   return { student: name, birthday, change };
 }
 
@@ -273,6 +300,8 @@ export function parseOwnTitle(title) {
   if (!text) return null;
   if (NO_CLASS.test(text)) return { open: true, people: [] };
   if (/^[（(]?\s*假\s*[-－—–]\s*師\s*[）)]?\s*$/.test(text)) return { open: true, people: [] };
+  // Only leave and no one's name (事假, 病假, 特休, 老師特休) is no student either (2026-12-03 the user): not shown.
+  if (LEAVE_ONLY.test(text.replace(/[（）()]/g, '').trim())) return { open: true, people: [] };
   // 一對二 and the marks after it (❗️, ：, a space) come off; the names follow.
   // Only then do 、 and commas split names, so a comma in any other title is not read as a second student.
   const pairMark = /^一對二/.test(text);
@@ -281,6 +310,35 @@ export function parseOwnTitle(title) {
   const people = text.split(pairMark ? /[/／、，,]/ : /[/／]/).map(parseTitlePerson);
   if (people.length > 2 || people.some((person) => !person)) return null;
   return { open: false, people };
+}
+
+/**
+ * A student card that an older version made from a title it misread (事假-王小明, SONO, 可排, 一對二❗️甲、乙, (事假).
+ * Read again as a title today, its name would not come back as itself (2026-12-03).
+ */
+export function misreadStudentName(name) {
+  const text = String(name || '').trim();
+  const parsed = parseOwnTitle(text);
+  if (!parsed || parsed.open || parsed.people.length !== 1) return true;
+  const [person] = parsed.people;
+  return person.student !== text || !!person.change;
+}
+
+/**
+ * Misread cards for the admin to clear: never sample students or ones already deleted. Cards with a class on them
+ * are listed apart, because their classes belong to a real student and are merged instead.
+ */
+const CARD_ONLY_KEYS = new Set(['id', 'name', 'aliases', 'isNew', 'fieldAt', 'updatedAt', 'createdAt', 'archived', 'archivedAt', 'restoredAt', 'by', 'staffId']);
+const filled = (value) => value !== undefined && value !== null && value !== '' && value !== false
+  && !(Array.isArray(value) && !value.length) && !(typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length);
+
+export function misreadStudents(students, sessions) {
+  const withClass = new Set(sessions.filter((s) => !s.deleted).map((s) => s.studentId));
+  // A card someone already wrote on (goal, pain, problems, birthday) is kept too, so nothing typed is lost.
+  const used = (s) => withClass.has(s.id) || Object.entries(s).some(([key, value]) => !CARD_ONLY_KEYS.has(key) && filled(value));
+  const found = students.filter((s) => !s.deleted && !s.demo && misreadStudentName(s.name))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  return { clear: found.filter((s) => !used(s)), keep: found.filter(used) };
 }
 
 /** The older one-name reading, kept for anything that only needs the name and birthday. */
@@ -1586,7 +1644,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v57';
+export const APP_VERSION = 'v58';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
