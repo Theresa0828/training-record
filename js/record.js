@@ -475,7 +475,7 @@ export function recordView({ studentId, kind, sessionId }) {
   }
 
   function paintClassInfo() {
-    classChip.replaceChildren(termRing(session.classNo, session.packageSize, false), h('span', {}, `${session.classNo}/${session.packageSize}`));
+    classChip.replaceChildren(termRing(session.classNo, session.packageSize, false), h('span', {}, session.packageSize === 1 ? '單堂' : `${session.classNo}/${session.packageSize}`));
     classChip.setAttribute('aria-label', `今天是${classLabel(session.classNo, session.packageSize)}，點一下修正`);
     const text = nextDateText(store.get('students', studentId));
     // 「下次」 is its own piece so a 1:2 class on an iPad mini can leave it out and keep one line (2026-11-24).

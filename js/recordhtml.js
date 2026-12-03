@@ -369,7 +369,8 @@ export function buildRecordHtml({
     ? `<ul class="problems">${a.problems.map((p) => `<li>${esc(problemText(p))}：${esc(statusLabel(p.status))}</li>`).join('')}</ul><small>${esc(dateText(a.date))} 評估</small>`
     : '';
   const profilePainText = painCell(student.pain || {});
-  const term = session.classNo ? `第 ${session.classNo} 堂${session.packageSize ? `（這一期共 ${session.packageSize} 堂）` : ''}` : '';
+  const term = !session.classNo ? '' : session.packageSize === 1 ? '單堂'
+    : `第 ${session.classNo} 堂${session.packageSize ? `（這一期共 ${session.packageSize} 堂）` : ''}`;
   const nextText = next?.date ? `${dateText(next.date)}${next.time ? ` ${next.time}` : ''}` : '還沒排';
   const birthday = birthdayText(student.birthday);
   const idBits = [birthday && `生日 ${birthday}`, coachName && `老師 ${coachName}`, `課程 ${kindText(session)}`].filter(Boolean).join('　');

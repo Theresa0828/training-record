@@ -438,12 +438,14 @@ function problemCard(student, span) {
  * by that teacher (2026-11-26: 只能改自己上的課).
  */
 function termCard(studentId, todaySession, count, viewer, whose) {
-  const note = count.newTerm ? '新的一期' : count.no === count.size ? '最後一堂' : '';
+  // A single class (單堂) is no term: nothing new or last about it.
+  const single = count.size === 1;
+  const note = single ? '' : count.newTerm ? '新的一期' : count.no === count.size ? '最後一堂' : '';
   const theirs = todaySession && !mine(todaySession);
   return h('button', {
     type: 'button',
     class: 'stat-card rise span-2',
-    'aria-label': `${whose ? `${whose}的` : ''}${todaySession ? '今天' : '下一堂'}是第 ${count.no} 堂，共 ${count.size} 堂${theirs ? '' : '，點一下修正'}`,
+    'aria-label': `${whose ? `${whose}的` : ''}${todaySession ? '今天' : '下一堂'}是${single ? '單堂' : `第 ${count.no} 堂，共 ${count.size} 堂`}${theirs ? '' : '，點一下修正'}`,
     onclick: () => (theirs
       ? toast(`今天這堂是${classTeacher(todaySession).name || '別的老師'}上的課，要修正請找上課的老師`)
       : classNumberSheet(studentId, todaySession, refreshView, viewer)),
@@ -451,7 +453,7 @@ function termCard(studentId, todaySession, count, viewer, whose) {
   h('span', { class: 'card-title' }, h('span', {}, todaySession ? '今天第幾堂' : '下一堂第幾堂')),
   h('span', { class: 'term-body' }, termRing(count.no, count.size), h('span', { class: 'term-side' },
     whose && h('span', { class: 'small' }, `${whose}的課`),
-    h('span', { class: 'muted' }, `共 ${count.size} 堂`), note && h('span', { class: 'small' }, note))));
+    h('span', { class: 'muted' }, single ? '單堂' : `共 ${count.size} 堂`), note && h('span', { class: 'small' }, note))));
 }
 
 function nextCard(student) {

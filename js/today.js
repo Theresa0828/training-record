@@ -1,6 +1,6 @@
 import { h, button, go, tab, tabBar, refreshView } from './dom.js';
 import * as store from './store.js';
-import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory } from './core.js';
+import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory } from './core.js';
 import { calendarsHere, currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
@@ -326,12 +326,12 @@ function calendarChip({ student, event, count, state }) {
   return h('button', {
     type: 'button',
     class: `pc-chip is-${state}`,
-    'aria-label': `${[fullDay(event.date), event.time, student.name, student.birthday, count ? `第 ${count.no} 堂` : ''].filter(Boolean).join(' ')}，${state === 'leave' ? event.change : STATE_WORDS[state]}，${plannable ? '排課表' : '看總覽'}`,
+    'aria-label': `${[fullDay(event.date), event.time, student.name, student.birthday, count ? classShort(count.no, count.size) : ''].filter(Boolean).join(' ')}，${state === 'leave' ? event.change : STATE_WORDS[state]}，${plannable ? '排課表' : '看總覽'}`,
     onclick: () => go(plannable ? 'plan' : 'overview', { studentId: student.id }),
   },
   h('span', { class: 'pc-time' }, event.time),
   h('span', { class: 'pc-name' }, student.name, birthdayTag(student)),
-  count && h('span', { class: 'pc-count' }, `第 ${count.no} 堂`),
+  count && h('span', { class: 'pc-count' }, classShort(count.no, count.size)),
   state === 'planned' && h('span', { class: 'pc-state' }, icon('check'), '已排'),
   state === 'wait' && h('span', { class: 'pc-state' }, '上完再排'),
   state === 'leave' && h('span', { class: 'pc-state' }, event.change));

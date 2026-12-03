@@ -2,7 +2,7 @@
 import { h, button, openSheet, toast } from './dom.js';
 import * as store from './store.js';
 import {
-  PACKAGE_SIZES, addDays, classLabel, dateKey, dateWithWeek, doneSessions, nextClassInfo, nextBooking, classTeacherId, classCountFor, termFor, termFields,
+  PACKAGE_SIZES, DEFAULT_PACKAGE_SIZE, packageName, addDays, classLabel, dateKey, dateWithWeek, doneSessions, nextClassInfo, nextBooking, classTeacherId, classCountFor, termFor, termFields,
   countsSeparately, countedClasses, separateStart, togetherStart, numberedBeforeSwitch,
 } from './core.js';
 import { me, team, teachersFor } from './team.js';
@@ -39,7 +39,7 @@ export function countModeSheet(studentId, mode, onSaved) {
     const after = { ...student, classCount: mode };
     const rows = separate
       ? teachersFor(studentId).filter((p) => !p.disabled).map((p) => ({
-        id: p.id, name: p.name, ...separateStart(history, p.id, staff, termFor(after, p.id, staff).packageSize || PACKAGE_SIZES[0]),
+        id: p.id, name: p.name, ...separateStart(history, p.id, staff, termFor(after, p.id, staff).packageSize || DEFAULT_PACKAGE_SIZE),
       }))
       : [{ id: '', name: '', ...togetherStart(history, student) }];
     const list = h('div', { class: 'count-rows' });
@@ -62,7 +62,7 @@ export function countModeSheet(studentId, mode, onSaved) {
           type: 'button', class: 'btn step', disabled: row.no >= row.size, 'aria-label': `${row.name}多一堂`,
           onclick: () => { row.no = Math.min(row.size, row.no + 1); draw(); },
         }, '+')),
-      h('div', { class: 'segmented', role: 'group', 'aria-label': `${row.name}這期共幾堂` }, PACKAGE_SIZES.map((option) => button(`共 ${option} 堂`, () => {
+      h('div', { class: 'segmented', role: 'group', 'aria-label': `${row.name}這期共幾堂` }, PACKAGE_SIZES.map((option) => button(option === 1 ? '單堂' : `共 ${option} 堂`, () => {
         row.size = option;
         row.no = Math.min(row.no, option);
         draw();
@@ -143,7 +143,7 @@ export function classNumberSheet(studentId, session, onDone, teacherId = undefin
           student, staff, staff.length > 0 && !countsSeparately(student)),
         h('div', { class: 'field' },
           h('div', { class: 'stepper-label' }, '這期共幾堂'),
-          h('div', { class: 'segmented' }, PACKAGE_SIZES.map((option) => button(`${option} 堂`, () => {
+          h('div', { class: 'segmented' }, PACKAGE_SIZES.map((option) => button(packageName(option), () => {
             size = option;
             no = Math.min(no, size);
             save();

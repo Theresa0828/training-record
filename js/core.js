@@ -581,8 +581,20 @@ export function resolveStaleDraft(session, today) {
   return recorded ? 'finish' : 'discard';
 }
 
-/** A term is usually 12 or 24 classes. */
-export const PACKAGE_SIZES = [12, 24];
+/** A term is usually 12 or 24 classes; a single class or 4 classes can be bought too (2026-12-03). */
+export const PACKAGE_SIZES = [1, 4, 12, 24];
+/** The size a new student starts with until the teacher picks another. */
+export const DEFAULT_PACKAGE_SIZE = 12;
+
+/** 單堂 for a single class, else 4 堂, 12 堂. */
+export function packageName(size) {
+  return size === 1 ? '單堂' : `${size} 堂`;
+}
+
+/** The short count on a card: 單堂, or 第 3 堂. */
+export function classShort(no, size) {
+  return size === 1 ? '單堂' : `第 ${no} 堂`;
+}
 
 /**
  * The number for a new class, counted by itself. history is newest first and leaves out the class being opened.
@@ -591,7 +603,7 @@ export const PACKAGE_SIZES = [12, 24];
 export function nextClassNumber(history, student) {
   if (student?.classStart?.no) return { no: student.classStart.no, size: student.classStart.size };
   const index = history.findIndex((s) => s.classNo);
-  const size = student?.packageSize || history[Math.max(index, 0)]?.packageSize || PACKAGE_SIZES[0];
+  const size = student?.packageSize || history[Math.max(index, 0)]?.packageSize || DEFAULT_PACKAGE_SIZE;
   if (index === -1) return { no: (history.length % size) + 1, size };
   const lastSize = history[index].packageSize || size;
   const count = history[index].classNo + index + 1;
@@ -599,7 +611,8 @@ export function nextClassNumber(history, student) {
 }
 
 export function classLabel(no, size) {
-  return no ? `第 ${no} / ${size} 堂` : '';
+  if (!no) return '';
+  return size === 1 ? '單堂' : `第 ${no} / ${size} 堂`;
 }
 
 /**
@@ -612,7 +625,7 @@ export function laterClassNumber(student, sessions, today, bookedToday, staffId 
   // With colleagues, the class booked today is this teacher's own (2026-11-26).
   const own = (s) => !staffId || classTeacherId(s, staff) === staffId;
   const open = sessions.find((s) => s.studentId === student.id && s.date === today && s.status !== 'done' && !s.deleted && own(s));
-  if (open?.classNo) return step({ no: open.classNo, size: open.packageSize || termFor(student, staffId, staff).packageSize || PACKAGE_SIZES[0] });
+  if (open?.classNo) return step({ no: open.classNo, size: open.packageSize || termFor(student, staffId, staff).packageSize || DEFAULT_PACKAGE_SIZE });
   const history = doneSessions(sessions, student.id);
   const next = classCountFor(history, student, staffId, staff);
   const finishedToday = history.some((s) => s.date === today && own(s));
@@ -1644,7 +1657,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v58';
+export const APP_VERSION = 'v59';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

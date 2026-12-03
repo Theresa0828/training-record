@@ -77,6 +77,8 @@ function classGoalCard(session) {
 
 function termCard(session) {
   if (!session.classNo) return card('span-2', '這一期上到第幾堂', h('p', { class: 'rp-note' }, '老師還沒設定'));
+  // A single class (單堂, 2026-12-03) has no term to count down.
+  if (session.packageSize === 1) return card('span-2', '今天的課', h('p', { class: 'rp-big' }, '單堂'));
   const left = Math.max(0, session.packageSize - session.classNo);
   return card('span-2', '這一期上到第幾堂', h('div', { class: 'rp-side' },
     termRing(session.classNo, session.packageSize, false),
@@ -98,7 +100,8 @@ function termNextCard(session, student) {
   return card('span-2 rp-term-next', null,
     session.classNo
       ? h('div', { class: 'rp-side' }, termRing(session.classNo, session.packageSize, false),
-        h('div', {}, h('p', { class: 'rp-big' }, `第 ${session.classNo} 堂`), h('p', { class: 'rp-note' }, left ? `這一期還有 ${left} 堂` : '這期最後一堂')))
+        h('div', {}, h('p', { class: 'rp-big' }, session.packageSize === 1 ? '單堂' : `第 ${session.classNo} 堂`),
+          session.packageSize !== 1 && h('p', { class: 'rp-note' }, left ? `這一期還有 ${left} 堂` : '這期最後一堂')))
       : h('p', { class: 'rp-note' }, '第幾堂：老師還沒設定'),
     h('div', { class: 'rp-side' }, calendarPage(info.date || ''),
       h('div', {}, h('p', { class: 'rp-note' }, info.date ? `下次上課・${week}` : '下次上課'),
