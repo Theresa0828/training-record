@@ -1,5 +1,6 @@
 // One line chart per exercise. Tapping a point shows that class in the line above the chart.
 import { h } from './dom.js';
+import { sideMark } from './param.js';
 import { trendScale } from './core.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -93,7 +94,7 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
     h('div', { class: 'trend-head' },
       h('h3', { class: 'trend-name' }, name),
       sided
-        ? h('span', { class: 'trend-now is-sided' }, `左 ${value(last, 'left')}・右 ${value(last, 'right')}`, h('small', {}, ` ${unit}`))
+        ? h('span', { class: 'trend-now is-sided' }, sideMark('L'), ` ${value(last, 'left')}・`, sideMark('R'), ` ${value(last, 'right')}`, h('small', {}, ` ${unit}`))
         : h('span', { class: 'trend-now' }, String(value(last)), h('small', {}, ` ${unit}`))),
     h('p', { class: 'trend-change' }, sided
       ? `最近 ${points.length} 次 ${lines.map((line) => `${line.word}${changeText(changeOf(line.key), unit)}`).join('、')}`
@@ -101,7 +102,7 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
         ? `最近 ${points.length} 次持平`
         : `最近 ${points.length} 次${change > 0 ? '增加' : '減少'} ${Math.abs(change)} ${unit}`),
     sided && h('p', { class: 'trend-legend' },
-      h('span', {}, h('i', { class: 'trend-key' }), '左邊'), h('span', {}, h('i', { class: 'trend-key is-right' }), '右邊')),
+      h('span', {}, h('i', { class: 'trend-key' }), sideMark('L')), h('span', {}, h('i', { class: 'trend-key is-right' }), sideMark('R'))),
     chart,
     readout);
 }

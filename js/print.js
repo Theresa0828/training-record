@@ -25,11 +25,12 @@ function rowsHtml(session) {
     for (let s = 0; s < MAX_SETS; s++) {
       const set = row?.sets[s];
       const shown = set && set.done;
-      // 單側動作左右不一樣 (2026-12-04): 左8/右6 where the two sides differ.
-      const pair = (l, r) => (!shown ? '' : !isSplit(set) || String(l) === String(r) ? String(l) : `左${l}/右${r}`);
+      // 單側動作左右不一樣 (2026-12-04): Ⓛ8/Ⓡ6 where the two sides differ, L and R circled (v62).
+      const pair = (l, r) => (!shown ? '' : !isSplit(set) || String(l) === String(r) ? escapeHtml(l)
+        : `<i class="mk">L</i>${escapeHtml(l)}/<i class="mk">R</i>${escapeHtml(r)}`);
       const first = shown ? pair(setLoad(row, set), isSplit(set) ? setLoad(row, set.right) : '') : '';
       const reps = shown ? pair(set.reps, set.right?.reps) : '';
-      html += `<td class="sub">${escapeHtml(first)}</td><td class="sub">${escapeHtml(reps)}</td>`;
+      html += `<td class="sub">${first}</td><td class="sub">${reps}</td>`;
     }
     if (i === 0) html += `<td class="note" rowspan="${count}">${noteHtml(session)}</td>`;
     html += '</tr>';
@@ -43,6 +44,7 @@ function noteHtml(session) {
     const bits = rowDetails(row);
     if (bits.length) lines.push(`${escapeHtml(row.name)}：${escapeHtml(bits.join('、'))}`);
   }
+  if (session.spo2) lines.push(`運動前血氧 ${escapeHtml(session.spo2)}%`);
   if (session.note) lines.push(escapeHtml(session.note));
   return lines.join('<br>');
 }
@@ -81,6 +83,7 @@ table.mre td.name, table.mre td.name-head { text-align: left; }
 table.mre td.note { text-align: left; vertical-align: top; font-size: 8pt; }
 table.mre td.signs img { height: 7mm; max-width: 45%; }
 table.mre tr.shade td.name, table.mre tr.shade td.sub { background: #eee; }
+table.mre i.mk { display: inline-block; width: 1.25em; height: 1.25em; line-height: 1.15em; border: 1px solid #000; border-radius: 50%; font-style: normal; font-size: .75em; text-align: center; }
 table.mre-foot { font-size: 8pt; }
 `;
 

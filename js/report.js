@@ -12,6 +12,7 @@ import { termRing, calendarPage } from './charts.js';
 import { bodyMap } from './bodymap.js';
 import { equipmentIcon } from './equipment.js';
 import { icon } from './icons.js';
+import { sideMark } from './param.js';
 import { mine } from './team.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -166,8 +167,8 @@ function exercisesCard(rows) {
         h('span', { class: 'rp-name' }, h('b', { class: row.name.length > 16 ? 'is-long' : '' }, row.name), h('small', {}, [row.equipment, row.region].filter(Boolean).join('・')))),
       amountCell(row),
       h('span', { class: 'rp-reps' },
-        // 單側動作左右不一樣 (2026-12-04): each side on its own line, 左 10 下 / 右 6 下.
-        row.sides ? h('b', { class: 'rp-sides' }, row.sides.split('・').map((line) => h('span', {}, line))) : h('b', {}, row.reps || '—'),
+        // 單側動作左右不一樣 (2026-12-04): each side on its own line, 左Ⓛ 10 下 / 右Ⓡ 6 下 (circled since v62).
+        row.sideParts ? h('b', { class: 'rp-sides' }, row.sideParts.map(([side, text]) => h('span', {}, sideMark(side), ` ${text}`))) : h('b', {}, row.reps || '—'),
         h('span', { class: 'rp-sets', 'aria-label': `${row.sets} 組` }, Array.from({ length: row.sets }, () => h('i')))),
       effortCell(row.rpe)))),
     h('p', { class: 'rp-legend' },
@@ -184,10 +185,13 @@ function bpLine(session) {
   const readings = afterReadings(session);
   const last = readings[readings.length - 1];
   if (!last || !(last.sys || last.dia || last.spo2)) return null;
-  const before = session.bpSys || session.bpDia ? `運動前 ${session.bpSys || '—'}/${session.bpDia || '—'}` : '';
-  const after = last.sys || last.dia ? `運動後 ${last.sys || '—'}/${last.dia || '—'}` : '';
+  // Before and after each on its own line, with SpO2 beside the blood pressure (運動前血氧, v62).
+  const line = (word, sys, dia, spo2) => (sys || dia || spo2
+    ? `${word} ${[sys || dia ? `${sys || '—'}/${dia || '—'}` : '', spo2 ? `血氧 ${spo2}%` : ''].filter(Boolean).join('・')}` : '');
+  const before = line('運動前', session.bpSys, session.bpDia, session.spo2);
+  const after = line('運動後', last.sys, last.dia, last.spo2);
   return h('p', { class: 'rp-bp' }, h('span', {}, '血壓'),
-    h('span', { class: 'rp-bp-values' }, [before, after, last.spo2 ? `血氧 ${last.spo2}%` : ''].filter(Boolean).map((text) => h('span', {}, text))));
+    h('span', { class: 'rp-bp-values' }, [before, after].filter(Boolean).map((text) => h('span', {}, text))));
 }
 
 function painCard(session, history) {

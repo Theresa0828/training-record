@@ -487,6 +487,26 @@ export function readingText(reading, { feel = true } = {}) {
   ].filter(Boolean).join('・');
 }
 
+/**
+ * The reading before class as one reading (v62, 2026-12-06: 運動前 is written like 運動後): blood pressure, heart
+ * rate, SpO2, how the student felt and a note. The numbers stay where they always were (bpSys, bpDia, hr), so older
+ * versions still read them; spo2, preFeel and preNote are new.
+ */
+export function beforeReading(session) {
+  if (!session) return null;
+  return { sys: session.bpSys, dia: session.bpDia, hr: session.hr, spo2: session.spo2 ?? null, feel: session.preFeel || [], note: session.preNote || '' };
+}
+
+/** What to mark before class: above 120/80, SpO2 under 95%. */
+export function beforeFlags(session) {
+  const r = beforeReading(session);
+  if (!r) return [];
+  const flags = [];
+  if ((r.sys || r.dia) && isBpFlagged(r.sys, r.dia)) flags.push('高於 120/80');
+  if (Number(r.spo2) > 0 && Number(r.spo2) < AFTER_RULES.spo2Low) flags.push(`血氧低於 ${AFTER_RULES.spo2Low}%`);
+  return flags;
+}
+
 /** 14:32 from a reading's time. */
 export function readingTime(reading) {
   const when = new Date(reading?.at || '');
@@ -507,7 +527,7 @@ export function afterDue(student, session) {
 export function bpHistory(history, limit = 12) {
   return history.filter((s) => afterReadings(s).length).slice(0, limit).map((s) => ({
     date: s.date,
-    before: s.bpSys || s.bpDia ? { sys: s.bpSys, dia: s.bpDia, hr: s.hr } : null,
+    before: s.bpSys || s.bpDia || s.spo2 ? { sys: s.bpSys, dia: s.bpDia, hr: s.hr, ...(s.spo2 ? { spo2: s.spo2 } : {}) } : null,
     after: afterReadings(s),
     flags: [...new Set(afterReadings(s).flatMap((r) => readingFlags(r, s)))],
   }));
@@ -651,6 +671,30 @@ export function doneSides(set) {
   return isSplit(set) ? [set, set.right] : [set];
 }
 
+/**
+ * Which numbers a change goes to (v62, 2026-12-06: 左右 is picked inside the 重量 and 次數 boxes). 'B' is both sides:
+ * the set, and its right side when apart. 'L' or 'R' is one side; the set is split first, the other side starting as
+ * a copy, so nothing has to be pressed before a side can differ.
+ */
+export function sidesFor(set, side = 'B') {
+  if (side === 'L' || side === 'R') return [sideOf(splitSet(set), side)];
+  return isSplit(set) ? [set, set.right] : [set];
+}
+
+/** Back to one value once both sides read the same again, planned and done: no tap is needed to undo a split. */
+export function tidySides(set) {
+  if (!isSplit(set)) return set;
+  const r = set.right;
+  const same = (a, b) => (a ?? null) === (b ?? null);
+  if (same(set.weight, r.weight) && same(set.reps, r.reps) && same(set.planWeight, r.planWeight) && same(set.planReps, r.planReps)) joinSet(set);
+  return set;
+}
+
+/** A side's mark for a printed page: 左 with a circled L, since 左 and 右 look alike at a glance (v62). */
+export function sideMarkHtml(side) {
+  return side === 'R' ? '<span class="side-tag">右<i class="side-mark">R</i></span>' : '<span class="side-tag">左<i class="side-mark">L</i></span>';
+}
+
 export function makeRow(exercise, setCount = 3, base = {}) {
   const sets = [];
   for (let i = 0; i < Math.min(setCount, MAX_SETS); i++) sets.push(makeSet(base));
@@ -769,7 +813,7 @@ export function startingRows(plan, history) {
 export function resolveStaleDraft(session, today) {
   if (session.status !== 'draft' || session.date >= today) return null;
   const recorded = session.rows.some((row) => row.sets.some((s) => s.done))
-    || session.bpSys || session.bpDia || session.hr || session.note || afterReadings(session).length > 0;
+    || session.bpSys || session.bpDia || session.hr || session.spo2 || session.note || afterReadings(session).length > 0;
   return recorded ? 'finish' : 'discard';
 }
 
@@ -1849,7 +1893,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v61';
+export const APP_VERSION = 'v62';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2320,8 +2364,15 @@ export function painShort(row) {
 }
 
 export function setText(row, set) {
-  if (isSplit(set)) return `左 ${setLoad(row, set)}×${set.reps}・右 ${setLoad(row, set.right)}×${set.right.reps}`;
+  const parts = setSideParts(row, set);
+  if (parts) return parts.map(([side, text]) => `${side === 'R' ? '右' : '左'} ${text}`).join('・');
   return `${setLoad(row, set)}×${set.reps}`;
+}
+
+/** A split set's two sides for a page that draws the circled L and R: [['L', '8×10'], ['R', '6×6']]; null otherwise. */
+export function setSideParts(row, set) {
+  if (!isSplit(set)) return null;
+  return [['L', `${setLoad(row, set)}×${set.reps}`], ['R', `${setLoad(row, set.right)}×${set.right.reps}`]];
 }
 
 /**
@@ -2791,8 +2842,14 @@ function repsRange(sets) {
  * '' when no finished set had its sides apart.
  */
 export function sidesText(row) {
+  const parts = sidesParts(row);
+  return parts ? parts.map(([side, text]) => `${side === 'R' ? '右' : '左'} ${text}`).join('・') : '';
+}
+
+/** sidesText as [['L', '8 kg × 10 下'], ['R', '6 kg × 6 下']], for pages that draw the circled L and R (v62). */
+export function sidesParts(row) {
   const done = row.sets.filter((s) => s.done);
-  if (!done.some(isSplit)) return '';
+  if (!done.some(isSplit)) return null;
   const side = (key) => {
     const sets = done.map((s) => sideOf(s, key));
     const weights = sets.map((s) => s.weight).filter((w) => w > 0);
@@ -2801,8 +2858,8 @@ export function sidesText(row) {
   const left = side('L');
   const right = side('R');
   const weighed = row.kind === 'strength' && row.equipment !== BAND && left.weight !== right.weight;
-  const one = (word, s) => `${word} ${weighed ? `${s.weight ? `${s.weight} kg` : '自體'} × ` : ''}${s.reps || '—'}`;
-  return `${one('左', left)}・${one('右', right)}`;
+  const one = (s) => `${weighed ? `${s.weight ? `${s.weight} kg` : '自體'} × ` : ''}${s.reps || '—'}`;
+  return [['L', one(left)], ['R', one(right)]];
 }
 
 /**
@@ -2840,6 +2897,7 @@ export function reportRows(session, history, find = () => null) {
       amount,
       reps: repsRange(done),
       sides: sidesText(row),
+      sideParts: sidesParts(row),
       sets: done.length,
       rpe: row.rpe || null,
     };

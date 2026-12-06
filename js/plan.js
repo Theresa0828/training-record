@@ -7,7 +7,7 @@ import {
   MAX_SETS, doneSessions, rowsFromSession, makeRow, makeSet, suggestProgression, applySuggestion, swapRow, commonSprings, moveRow, BAND,
   springKind, springForApparatus, patternCounts, dateKey, addDays, dateWithWeek, bookingFrom, partnerFor, planForPartner, ownHistory,
   fillSpots, DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
-  isSplit, canSplit, splitSet, joinSet, sideOf,
+  isSplit, canSplit, sideOf, sidesFor, tidySides,
 } from './core.js';
 import { me, team, mine, myPlan, myPlanId } from './team.js';
 import { exercisePicker, rememberSwaps } from './library.js';
@@ -138,76 +138,76 @@ export function planView({ studentId }) {
     draw();
   }
 
-  /** One side of every set of the row: 'L' is the set itself (or both sides together), 'R' the right side. */
-  const sidesOf = (row, side) => row.sets.map((set) => (side === 'R' ? sideOf(splitSet(set), 'R') : set));
+  // Which side each box changes (v62, 2026-12-06): picked inside the 重量 and 次數 boxes, 'B' for both.
+  const pickedSides = new Map();
+  const pickedSide = (row, field) => pickedSides.get(`${row.id}:${field}`) || 'B';
 
   /** The first set's value is written to every set of the exercise, since sets are usually equal. */
-  function adjust(row, field, delta, side = 'L') {
-    change(() => {
-      for (const set of sidesOf(row, side)) {
-        const value = Math.max(0, Math.round((set[field] + delta) * 100) / 100);
-        set[field] = value;
-        if (field === 'weight') set.planWeight = value;
-        if (field === 'reps') set.planReps = value;
+  function writeAll(row, field, fn) {
+    const side = pickedSide(row, field);
+    for (const set of row.sets) {
+      for (const target of sidesFor(set, side)) {
+        const value = fn(target[field] || 0);
+        target[field] = value;
+        if (field === 'weight') target.planWeight = value;
+        if (field === 'reps') target.planReps = value;
       }
-    });
+      tidySides(set);
+    }
+  }
+
+  function adjust(row, field, delta) {
+    change(() => writeAll(row, field, (value) => Math.max(0, Math.round((value + delta) * 100) / 100)));
   }
 
   /** Types a value directly, for a jump too big for the plus and minus buttons. */
-  function typeValue(row, field, label, unit, side = 'L') {
-    const first = row.sets[0] && (side === 'R' ? sideOf(row.sets[0], 'R') : row.sets[0]);
-    numberSheet(`${row.name} ${label}`, first?.[field] ?? 0, unit, field === 'weight', (value) => {
-      change(() => {
-        for (const set of sidesOf(row, side)) {
-          set[field] = value;
-          if (field === 'weight') set.planWeight = value;
-          if (field === 'reps') set.planReps = value;
-        }
-      });
+  function typeValue(row, field, label, unit) {
+    const side = pickedSide(row, field);
+    const first = row.sets[0] && sideOf(row.sets[0], side === 'R' ? 'R' : 'L');
+    const word = side === 'L' ? '左邊' : side === 'R' ? '右邊' : isSplit(row.sets[0]) ? '兩邊' : '';
+    numberSheet(`${row.name} ${word}${label}`, first?.[field] ?? 0, unit, field === 'weight', (value) => {
+      change(() => writeAll(row, field, () => value));
     });
   }
 
-  const sideLabel = (row, side) => (isSplit(row.sets[0]) ? (side === 'R' ? '右邊' : '左邊') : '');
+  /** 左 and 右 inside the box for a one-sided strength exercise (排課也可以分左右, 2026-12-04; in the box since v62). */
+  function sidesOfBox(row, field, show) {
+    if (row.kind !== 'strength' || !canSplit(row, store.get('exercises', row.exerciseId))) return null;
+    const first = row.sets[0];
+    const apart = isSplit(first) && (first[field] ?? null) !== (first.right[field] ?? null);
+    return {
+      pick: pickedSide(row, field),
+      pair: apart ? [show(first[field]), show(first.right[field])] : null,
+      onPick: (next) => { pickedSides.set(`${row.id}:${field}`, next); draw(); },
+    };
+  }
 
   // A plan is set once, so each box has one step each way; any other number is typed by tapping it.
-  function weightTile(row, side = 'L') {
-    const first = row.sets[0] && (side === 'R' ? sideOf(row.sets[0], 'R') : row.sets[0]);
+  function weightTile(row) {
+    const side = pickedSide(row, 'weight');
+    const first = row.sets[0] && sideOf(row.sets[0], side === 'R' ? 'R' : 'L');
     const weight = first?.weight || 0;
-    const label = `${sideLabel(row, side)}重量`;
     return paramTile({
-      name: row.name, label, iconName: 'dumbbell', value: weight,
+      name: row.name, label: '重量', iconName: 'dumbbell', value: weight,
       text: weight ? String(weight) : '自體', unit: weight ? 'kg' : '',
       steps: [2], min: 0, className: 'param-weight',
-      onStep: (delta) => adjust(row, 'weight', delta, side),
-      onTap: () => typeValue(row, 'weight', label, 'kg', side),
+      sides: sidesOfBox(row, 'weight', (v) => (v ? String(v) : '自體')),
+      onStep: (delta) => adjust(row, 'weight', delta),
+      onTap: () => typeValue(row, 'weight', '重量', 'kg'),
     });
   }
 
-  function repsTile(row, side = 'L') {
-    const first = row.sets[0] && (side === 'R' ? sideOf(row.sets[0], 'R') : row.sets[0]);
+  function repsTile(row) {
+    const side = pickedSide(row, 'reps');
+    const first = row.sets[0] && sideOf(row.sets[0], side === 'R' ? 'R' : 'L');
     const reps = first?.reps ?? 0;
-    const label = `${sideLabel(row, side)}次數`;
     return paramTile({
-      name: row.name, label, iconName: 'repeat', value: reps, unit: '下',
+      name: row.name, label: '次數', iconName: 'repeat', value: reps, unit: '下',
       steps: [1], min: 0,
-      onStep: (delta) => adjust(row, 'reps', delta, side),
-      onTap: () => typeValue(row, 'reps', label, '', side),
+      sides: sidesOfBox(row, 'reps', (v) => String(v ?? 0)),
+      onStep: (delta) => adjust(row, 'reps', delta),
+      onTap: () => typeValue(row, 'reps', '次數', ''),
     });
-  }
-
-  /**
-   * 排課也可以分左右 (2026-12-04): a one-sided exercise can plan the two sides apart. 兩邊一樣 keeps the left side's
-   * numbers, with 復原.
-   */
-  function sideButton(row) {
-    if (row.kind !== 'strength' || !canSplit(row, store.get('exercises', row.exerciseId))) return null;
-    if (!isSplit(row.sets[0])) {
-      return button('左右不一樣', () => change(() => row.sets.forEach(splitSet)), 'chip-btn plan-side', { 'aria-label': `${row.name} 左右不一樣，分開排左邊和右邊` });
-    }
-    return button('兩邊一樣', () => {
-      change(() => row.sets.forEach(joinSet));
-      toast(`${row.name} 改回兩邊一樣（用左邊的數字）`, { label: '復原', run: undoOnce });
-    }, 'ghost plan-side');
   }
 
   function setsTile(row) {
@@ -348,20 +348,14 @@ export function planView({ studentId }) {
           row.band = band;
         });
       }),
-      isSplit(row.sets[0])
-        // Left side on the first line with 組數, the right side under it, so each side reads across (2026-12-04).
-        ? h('div', { class: `param-grid is-split${row.equipment === BAND ? ' is-band' : ''}` },
-          row.equipment !== BAND && weightTile(row), repsTile(row), setsTile(row),
-          row.equipment !== BAND && weightTile(row, 'R'), repsTile(row, 'R'))
-        : h('div', { class: 'param-grid' },
-          row.kind === 'pilates' && springControl(row),
-          row.kind === 'strength' && row.equipment !== BAND && weightTile(row),
-          repsTile(row),
-          setsTile(row)),
+      h('div', { class: 'param-grid' },
+        row.kind === 'pilates' && springControl(row),
+        row.kind === 'strength' && row.equipment !== BAND && weightTile(row),
+        repsTile(row),
+        setsTile(row)),
       h('div', { class: 'plan-row-foot' }, extrasButton(row),
         // 器材格數 (2026-12-06): written ahead when planning, or left for class.
-        spotsButton(row, () => spotsSheet(() => plan.rows.find((r) => r.id === row.id), change, { onClose: draw })),
-        sideButton(row)));
+        spotsButton(row, () => spotsSheet(() => plan.rows.find((r) => r.id === row.id), change, { onClose: draw }))));
     const rowEl = h('div', { class: 'plan-row' }, body);
     // Swipe left, then tap 刪除, as on the class list (2026-11-26, 刪除動作的方式改成左滑點刪除); undo stays.
     swipeToDelete(rowEl, row.name, () => {

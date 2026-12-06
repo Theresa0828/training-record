@@ -5,7 +5,7 @@
 import {
   painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
-  spotsText, afterReadings, readingFlags, readingTime,
+  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml,
 } from './core.js';
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/g;
@@ -134,8 +134,8 @@ function setsHtml(row) {
     const unit = row.kind !== 'pilates' && /^\d+(\.\d+)?$/.test(load) ? ' kg' : '';
     return `${load}${unit} × ${side.reps ?? ''}`;
   };
-  // 單側動作左右不一樣 (2026-12-04): 左 8 kg × 10／右 6 kg × 6, still one set.
-  return done.map((set) => `<span class="set">${esc(isSplit(set) ? `左 ${one(set)}／右 ${one(set.right)}` : one(set))}</span>`).join('、');
+  // 單側動作左右不一樣 (2026-12-04): 左Ⓛ 8 kg × 10／右Ⓡ 6 kg × 6, still one set; L and R circled (v62).
+  return done.map((set) => `<span class="set">${isSplit(set) ? `${sideMarkHtml('L')} ${esc(one(set))}／${sideMarkHtml('R')} ${esc(one(set.right))}` : esc(one(set))}</span>`).join('、');
 }
 
 // Column shares of the page width. Google's PDF conversion spreads columns evenly unless told, which squeezed the
@@ -309,6 +309,8 @@ small { font-size: 8.5pt; color: #59544B; }
 .alert { border: 1.5px solid #420C14; padding: 5pt 7pt; margin: 8pt 0 0; page-break-inside: avoid; }
 .alert .t { font-weight: 700; color: #420C14; }
 .flag { font-weight: 700; color: #420C14; }
+.side-tag { white-space: nowrap; }
+.side-mark { display: inline-block; width: 1.3em; height: 1.3em; line-height: 1.2em; margin-left: 1px; border: 1px solid #020300; border-radius: 50%; font-style: normal; font-weight: 700; font-size: .75em; text-align: center; vertical-align: .1em; }
 .empty { color: #8C877C; }
 table.info { width: 100%; border-collapse: collapse; }
 table.info th { width: 20%; text-align: left; vertical-align: top; font-weight: 700; padding: 3pt 6pt 3pt 0; }
@@ -357,7 +359,13 @@ export function buildRecordHtml({
   // The teacher's own line (CLAUDE.md): 120/80 or more is marked, so a doctor reading the file sees it at once.
   const hasBp = session.bpSys || session.bpDia;
   const bp = hasBp ? `血壓 ${esc(`${session.bpSys ?? '—'} / ${session.bpDia ?? '—'} mmHg`)}${isBpFlagged(session.bpSys, session.bpDia) ? '<span class="flag">（高於 120/80）</span>' : ''}` : '';
-  const vitals = [bp, session.hr && esc(`心跳 ${session.hr} 次/分`)].filter(Boolean).join('、') || '沒有量';
+  // 運動前 is written like 運動後 (v62, 2026-12-06): SpO2 under 95% marked, then what the student said and a note.
+  const lowSpo2 = beforeFlags({ spo2: session.spo2 }).length > 0;
+  const vitals = [bp, session.hr && esc(`心跳 ${session.hr} 次/分`),
+    session.spo2 && `${esc(`血氧 ${session.spo2}%`)}${lowSpo2 ? `<span class="flag">（${esc(beforeFlags({ spo2: session.spo2 }).join('、'))}）</span>` : ''}`,
+    (session.preFeel || []).length && esc(`學生說：${session.preFeel.join('、')}`),
+    String(session.preNote || '').trim() && esc(String(session.preNote).trim()),
+  ].filter(Boolean).join('、') || '沒有量';
   // 運動後血壓 (2026-12-06): each reading with its time, what was marked, and what the student said.
   const after = afterReadings(session).map((r) => {
     const parts = [
@@ -408,7 +416,7 @@ ${alert}
 <table class="info">
 ${line('一對二', partnerName ? `和 ${esc(partnerName)} 一起上` : '')}
 ${line('本堂小目標', para(session.classGoal))}
-${line('血壓、心跳', vitals)}
+${line('運動前', vitals)}
 ${line('運動後', after)}
 ${line('今天的狀況', esc(condition))}
 ${line('上課前疼痛', dayPain ? esc(dayPain) : '沒有')}

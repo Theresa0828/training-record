@@ -3,25 +3,52 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 
+/** 左 or 右 with a circled L or R, since the two characters look alike at a glance (v62, 2026-12-06). */
+export function sideMark(side, withWord = true) {
+  const letter = side === 'R' ? 'R' : 'L';
+  const mark = h('i', { class: 'side-mark', 'aria-hidden': 'true' }, letter);
+  return withWord ? h('span', { class: 'side-tag' }, side === 'R' ? '右' : '左', mark) : mark;
+}
+
+/** [['L', '8×10'], ['R', '6×6']] as 左Ⓛ 8×10・右Ⓡ 6×6, for the pages that list the two sides. */
+export function sidesNode(parts) {
+  return parts.flatMap(([side, text], i) => [i ? '・' : '', sideMark(side), ` ${text}`]).filter(Boolean);
+}
+
 /**
  * steps: the step sizes on each side, smallest first, e.g. [1, 2] gives −2 −1 value +1 +2.
  * onTap, when given, lets the value be typed directly.
  */
-export function paramTile({ name = '', label, iconName, value, text = String(value), unit = '', steps, onStep, onTap, min, max, bump = false, className = '' }) {
+export function paramTile({ name = '', label, iconName, value, text = String(value), unit = '', steps, onStep, onTap, min, max, bump = false, className = '', sides = null }) {
   const stepButton = (delta) => h('button', {
     type: 'button',
     class: `btn param-step ${delta < 0 ? 'is-minus' : 'is-plus'}`,
     'data-repeat': true,
     disabled: (delta < 0 && min !== undefined && value <= min) || (delta > 0 && max !== undefined && value >= max),
-    'aria-label': `${name} ${label} ${delta > 0 ? '加' : '減'} ${Math.abs(delta)}`.trim(),
+    'aria-label': `${name} ${sideWord}${label} ${delta > 0 ? '加' : '減'} ${Math.abs(delta)}`.trim(),
     onclick: () => onStep(delta),
   }, `${delta > 0 ? '+' : '−'}${steps.length > 1 || Math.abs(delta) !== 1 ? Math.abs(delta) : ''}`);
-  const shown = [text, unit ? h('small', {}, unit) : ''];
+  // 左右 inside the box (v62, 2026-12-06): with neither side picked a change goes to both; L or R changes that side only.
+  const sideWord = sides?.pick === 'L' ? '左邊' : sides?.pick === 'R' ? '右邊' : '';
+  const shown = sides?.pick === 'L' || sides?.pick === 'R'
+    ? [h('span', { class: 'side-now' }, sideMark(sides.pick, false)), text, unit ? h('small', {}, unit) : '']
+    : sides?.pair
+      ? [h('span', { class: 'side-pair' }, sideMark('L', false), sides.pair[0], h('span', { class: 'side-slash' }, '/'), sideMark('R', false), sides.pair[1]), unit ? h('small', {}, unit) : '']
+      : [text, unit ? h('small', {}, unit) : ''];
+  const spoken = sides?.pair && !sideWord ? `左邊 ${sides.pair[0]}${unit}，右邊 ${sides.pair[1]}${unit}` : `${sideWord ? `${sideWord} ` : ''}${text}${unit}`;
   const valueEl = onTap
-    ? h('button', { type: 'button', class: `param-value value-tap${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${text}${unit}，點一下直接輸入`.trim(), onclick: onTap }, ...shown)
-    : h('span', { class: `param-value${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${text}${unit}`.trim() }, ...shown);
+    ? h('button', { type: 'button', class: `param-value value-tap${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${spoken}，點一下直接輸入`.trim(), onclick: onTap }, ...shown)
+    : h('span', { class: `param-value${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${spoken}`.trim() }, ...shown);
   return h('div', { class: `param ${className}`.trim(), role: 'group', 'aria-label': label },
-    h('div', { class: 'param-head' }, icon(iconName), h('span', {}, label)),
+    h('div', { class: 'param-head' }, icon(iconName), h('span', {}, label),
+      sides && h('span', { class: 'side-pick', role: 'group', 'aria-label': `${label}分左右` },
+        ['L', 'R'].map((key) => h('button', {
+          type: 'button',
+          class: 'side-pick-btn',
+          'aria-pressed': sides.pick === key ? 'true' : 'false',
+          'aria-label': sides.pick === key ? `${name} ${label}改回兩邊一起改` : `${name} 只改${key === 'L' ? '左邊' : '右邊'}${label}`,
+          onclick: () => sides.onPick(sides.pick === key ? 'B' : key),
+        }, sideMark(key, false))))),
     h('div', { class: 'param-controls' },
       [...steps].reverse().map((s) => stepButton(-s)),
       valueEl,

@@ -510,7 +510,7 @@ function statusSheet(status, history = []) {
       h('div', { class: 'stepper-label' }, `血壓：上課前 → 運動後（最近 ${bp.length} 堂有量）`),
       h('div', { class: 'bp-list' }, bp.map((item) => h('div', { class: `bp-item${item.flags.length ? ' is-flagged' : ''}` },
         h('strong', { class: 'bp-date' }, item.date.slice(5).replace('-', '/')),
-        h('span', { class: 'bp-before' }, item.before ? `前 ${item.before.sys || '—'}/${item.before.dia || '—'}${item.before.hr ? `・心跳 ${item.before.hr}` : ''}` : '前 沒量'),
+        h('span', { class: 'bp-before' }, item.before ? `前 ${item.before.sys || '—'}/${item.before.dia || '—'}${item.before.hr ? `・心跳 ${item.before.hr}` : ''}${item.before.spo2 ? `・血氧 ${item.before.spo2}%` : ''}` : '前 沒量'),
         h('span', { class: 'bp-after' }, item.after.map((r) => h('span', {}, `後${item.after.length > 1 && readingTime(r) ? ` ${readingTime(r)}` : ''} ${readingText(r)}`))),
         item.flags.length > 0 && h('span', { class: 'bp-flags' }, icon('warn'), item.flags.join('、'))))))));
 }

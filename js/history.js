@@ -1,6 +1,7 @@
 // How a past class is shown: on the overview's list and beside the plan for reference.
 import { h } from './dom.js';
-import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, statusText, afterReadings, readingText, readingFlags, readingTime } from './core.js';
+import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, setSideParts, statusText, afterReadings, readingText, readingFlags, readingTime, beforeFlags } from './core.js';
+import { sidesNode } from './param.js';
 import { kindLabel } from './today.js';
 import { icon } from './icons.js';
 
@@ -18,7 +19,7 @@ export function sessionTable(session, extra = null) {
     return h('div', { class: 'history-row' },
       h('div', { class: 'history-main' },
         h('strong', {}, row.name),
-        h('span', { class: 'history-sets' }, row.sets.map((set) => h('span', { class: set.done ? '' : 'set-missed' }, setText(row, set))))),
+        h('span', { class: 'history-sets' }, row.sets.map((set) => h('span', { class: set.done ? '' : 'set-missed' }, setSideParts(row, set) ? sidesNode(setSideParts(row, set)) : setText(row, set))))),
       missed > 0 && h('span', { class: 'chip chip-alert' }, `${missed} 組未完成`),
       details && h('div', { class: 'muted small' }, details),
       extra?.(row));
@@ -30,6 +31,9 @@ export function sessionFacts(session) {
   const vitals = [
     session.bpSys ? `血壓 ${session.bpSys}/${session.bpDia}${isBpFlagged(session.bpSys, session.bpDia) ? ' 偏高' : ''}` : '',
     session.hr ? `心跳 ${session.hr}` : '',
+    session.spo2 ? `血氧 ${session.spo2}%${beforeFlags({ spo2: session.spo2 }).length ? ' 偏低' : ''}` : '',
+    ...(session.preFeel || []),
+    String(session.preNote || '').trim(),
   ].filter(Boolean).join('・');
   // 運動後血壓 (2026-12-06), each reading on its own line with what was marked.
   const after = afterReadings(session).map((r) => {
@@ -42,7 +46,7 @@ export function sessionFacts(session) {
   if (!session.flags?.pain && session.dayPain && painText(session.dayPain)) flags.unshift(`上課前不痛（${painText(session.dayPain)}）`);
   return [
     String(session.classGoal || '').trim() && h('p', {}, `本堂小目標：${session.classGoal.trim()}`),
-    vitals && h('p', { class: 'muted' }, vitals),
+    vitals && h('p', { class: 'muted' }, `運動前：${vitals}`),
     ...after.map((text) => h('p', { class: 'muted' }, text)),
     flags.length > 0 && h('p', {}, `當天狀況：${flags.join('、')}`),
     session.dayPain && painNoteText(session.dayPain) && h('p', {}, `上課前疼痛附註：${painNoteText(session.dayPain)}`),
