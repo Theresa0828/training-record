@@ -441,6 +441,144 @@ export function isBpFlagged(sys, dia) {
   return (Number(sys) >= 120) || (Number(dia) >= 80);
 }
 
+// 運動後血壓 (2026-12-06, from the teachers' form): a class holds any number of readings after exercise in
+// session.after, each with blood pressure, heart rate, SpO2, how the student felt and a note. Nothing blocks the class.
+export const NO_COMPLAINT = '沒有不舒服';
+export const AFTER_FEELINGS = [NO_COMPLAINT, '頭暈', '喘', '胸悶', '頭痛', '噁心', '很累'];
+// What gets marked (士媞's answer): above 120/80, much higher than before class, SpO2 under 95%.
+// 「高很多」 is 20 systolic or 10 diastolic over the reading before class; to be confirmed by the user.
+export const AFTER_RULES = { sysRise: 20, diaRise: 10, spo2Low: 95 };
+
+export function makeReading(at = new Date()) {
+  return { id: newId('aft'), at: at.toISOString(), sys: null, dia: null, hr: null, spo2: null, feel: [], note: '' };
+}
+
+/** Whether anything was written in a reading. An empty one (opened and left) does not count. */
+export function readingHasContent(reading) {
+  return !!(reading && (reading.sys || reading.dia || reading.hr || reading.spo2
+    || (reading.feel || []).length || String(reading.note || '').trim()));
+}
+
+/** The readings after exercise that hold something, in the order they were taken. */
+export function afterReadings(session) {
+  return (session?.after || []).filter(readingHasContent);
+}
+
+/** What to mark on one reading, in words. Feelings are written as they are, not marked. */
+export function readingFlags(reading, session = {}) {
+  if (!reading) return [];
+  const flags = [];
+  if ((reading.sys || reading.dia) && isBpFlagged(reading.sys, reading.dia)) flags.push('高於 120/80');
+  const rise = (now, before, limit) => Number(now) > 0 && Number(before) > 0 && Number(now) - Number(before) >= limit;
+  if (rise(reading.sys, session.bpSys, AFTER_RULES.sysRise) || rise(reading.dia, session.bpDia, AFTER_RULES.diaRise)) flags.push('比上課前高很多');
+  if (Number(reading.spo2) > 0 && Number(reading.spo2) < AFTER_RULES.spo2Low) flags.push(`血氧低於 ${AFTER_RULES.spo2Low}%`);
+  return flags;
+}
+
+/** 128/84・心跳 96・血氧 97%・頭暈・休息後好多了 */
+export function readingText(reading, { feel = true } = {}) {
+  if (!reading) return '';
+  return [
+    reading.sys || reading.dia ? `${reading.sys || '—'}/${reading.dia || '—'}` : '',
+    reading.hr ? `心跳 ${reading.hr}` : '',
+    reading.spo2 ? `血氧 ${reading.spo2}%` : '',
+    ...(feel ? reading.feel || [] : []),
+    feel ? String(reading.note || '').trim() : '',
+  ].filter(Boolean).join('・');
+}
+
+/** 14:32 from a reading's time. */
+export function readingTime(reading) {
+  const when = new Date(reading?.at || '');
+  return Number.isNaN(when.getTime()) ? '' : `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * Whether this class should have a reading after exercise, and why: the profile says so (heart disease, high
+ * blood pressure, pregnancy), or today's reading before class was high. Only a reminder; it never blocks.
+ */
+export function afterDue(student, session) {
+  if (student?.afterBp) return '學生資料有勾「運動後要量血壓」';
+  if (session && (session.bpSys || session.bpDia) && isBpFlagged(session.bpSys, session.bpDia)) return '上課前血壓偏高';
+  return '';
+}
+
+/** Before and after, class by class, newest first, for the overview: only classes with a reading after exercise. */
+export function bpHistory(history, limit = 12) {
+  return history.filter((s) => afterReadings(s).length).slice(0, limit).map((s) => ({
+    date: s.date,
+    before: s.bpSys || s.bpDia ? { sys: s.bpSys, dia: s.bpDia, hr: s.hr } : null,
+    after: afterReadings(s),
+    flags: [...new Set(afterReadings(s).flatMap((r) => readingFlags(r, s)))],
+  }));
+}
+
+// 器材格數 (2026-12-06, from the teachers' form): where a machine was set for this student, such as 插銷 5 or
+// 座椅 3. Each row holds one number per named spot in row.spots; the next class starts from the last numbers
+// written for the same exercise, and a plan can carry them too. The usual names come first; others typed by a
+// teacher are found again in the classes, so nothing new is stored or synced for them.
+export const SPOT_NAMES = ['座椅', '靠背', '插銷', '架高', '滑輪', '腳踏桿', '頭枕'];
+
+function validSpot(spot) {
+  return !!(spot && String(spot.name || '').trim() && Number.isFinite(Number(spot.value)) && spot.value !== null && spot.value !== '');
+}
+
+/** The spots of a row worth showing, each { name, value }. */
+export function rowSpots(row) {
+  return (row?.spots || []).filter(validSpot);
+}
+
+/** 插銷 5・座椅 3 */
+export function spotsText(row) {
+  return rowSpots(row).map((spot) => `${spot.name} ${spot.value}`).join('・');
+}
+
+/** Sets one spot's number; null takes the spot away. The order stays as the spots were added. */
+export function setSpot(row, name, value) {
+  const spots = rowSpots(row).map((spot) => ({ ...spot }));
+  const at = spots.findIndex((spot) => spot.name === name);
+  if (value === null || value === undefined) {
+    if (at !== -1) spots.splice(at, 1);
+  } else if (at === -1) spots.push({ name, value });
+  else spots[at].value = value;
+  if (spots.length) row.spots = spots;
+  else delete row.spots;
+  return row;
+}
+
+/** The last spots written for this exercise in the student's classes (newest first), as a copy, or null. */
+export function lastSpots(history, exerciseId) {
+  for (const session of history || []) {
+    const row = (session.rows || []).find((r) => r.exerciseId === exerciseId && rowSpots(r).length);
+    if (row) return rowSpots(row).map((spot) => ({ name: spot.name, value: spot.value }));
+  }
+  return null;
+}
+
+/** Gives every row without spots the last ones written for its exercise. */
+export function fillSpots(rows, history) {
+  for (const row of rows || []) {
+    if (rowSpots(row).length) continue;
+    const spots = lastSpots(history, row.exerciseId);
+    if (spots) row.spots = spots;
+  }
+  return rows;
+}
+
+/** Names to offer: the usual ones, then the teachers' own as found in the classes, most used first. */
+export function spotNames(sessions) {
+  const counts = new Map();
+  for (const session of sessions || []) {
+    for (const row of session.rows || []) {
+      for (const spot of rowSpots(row)) {
+        const name = String(spot.name).trim();
+        if (!SPOT_NAMES.includes(name)) counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    }
+  }
+  return [...SPOT_NAMES, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name)];
+}
+
 /**
  * How many digits complete a vital reading, so the keypad can move on by itself.
  * Readings that start with 1 or 2 are three digits for systolic. For diastolic
@@ -565,6 +703,8 @@ export function rowsFromSession(session) {
     tags: [],
     // The note written for the exercise when planning goes on to the next plan, like the props (2026-11-26).
     ...(row.planNote ? { planNote: row.planNote } : {}),
+    // Where the machine was set goes on too, so the next class starts from it (器材格數, 2026-12-06).
+    ...(rowSpots(row).length ? { spots: rowSpots(row).map((spot) => ({ name: spot.name, value: spot.value })) } : {}),
   }));
 }
 
@@ -629,7 +769,7 @@ export function startingRows(plan, history) {
 export function resolveStaleDraft(session, today) {
   if (session.status !== 'draft' || session.date >= today) return null;
   const recorded = session.rows.some((row) => row.sets.some((s) => s.done))
-    || session.bpSys || session.bpDia || session.hr || session.note;
+    || session.bpSys || session.bpDia || session.hr || session.note || afterReadings(session).length > 0;
   return recorded ? 'finish' : 'discard';
 }
 
@@ -1033,7 +1173,7 @@ const FIELD_PARTS = {
   name: '姓名', aliases: '日曆其他寫法', birthday: '生日', job: '生活與運動', sports: '生活與運動', dailyNeeds: '生活與運動',
   contraindications: '疼痛與禁忌', pain: '疼痛與禁忌', goal: '訓練目標', nextNotes: '下次要注意', assessments: '動作問題',
   bodyComp: '身體組成', packageSize: '第幾堂', classStart: '第幾堂', classCount: '第幾堂', nextClassDate: '下次上課',
-  nextClassTime: '下次上課', archived: '封存',
+  nextClassTime: '下次上課', archived: '封存', afterBp: '運動後要量血壓',
 };
 
 /** The parts of the student details a log entry changed, each once: ['訓練目標', '疼痛與禁忌']. */
@@ -1709,7 +1849,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v60';
+export const APP_VERSION = 'v61';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -1963,6 +2103,12 @@ export function planForPartner(rows, history) {
     });
     if (own.band) copy.band = own.band;
     return copy;
+  }).map((copy) => {
+    // A seat or pin is set for the body, so the partner keeps their own last numbers, never the other student's.
+    const spots = lastSpots(history, copy.exerciseId);
+    if (spots) copy.spots = spots;
+    else delete copy.spots;
+    return copy;
   });
   return { rows: copied, fresh };
 }
@@ -2214,6 +2360,7 @@ export function rowDetails(row) {
   const pain = painText(row);
   return [
     equipmentText(row),
+    spotsText(row) ? `格數 ${spotsText(row)}` : '',
     row.rpe ? `RPE ${row.rpe}` : '',
     row.replacedFrom ? `由 ${row.replacedFrom.name} 換來` : '',
     pain ? `痛 ${pain}` : '',
@@ -2338,6 +2485,8 @@ export function swapRow(rows, index, exercise, history = []) {
   });
   fresh.equipment = past?.equipment || '';
   fresh.band = past?.band || '';
+  const spots = lastSpots(history, exercise.id);
+  if (spots) fresh.spots = spots;
   fresh.replacedFrom = { id: row.exerciseId, name: row.name };
   if (!done) {
     rows.splice(index, 1, fresh);

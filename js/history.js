@@ -1,6 +1,6 @@
 // How a past class is shown: on the overview's list and beside the plan for reference.
 import { h } from './dom.js';
-import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, statusText } from './core.js';
+import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, statusText, afterReadings, readingText, readingFlags, readingTime } from './core.js';
 import { kindLabel } from './today.js';
 import { icon } from './icons.js';
 
@@ -31,6 +31,11 @@ export function sessionFacts(session) {
     session.bpSys ? `血壓 ${session.bpSys}/${session.bpDia}${isBpFlagged(session.bpSys, session.bpDia) ? ' 偏高' : ''}` : '',
     session.hr ? `心跳 ${session.hr}` : '',
   ].filter(Boolean).join('・');
+  // 運動後血壓 (2026-12-06), each reading on its own line with what was marked.
+  const after = afterReadings(session).map((r) => {
+    const flags = readingFlags(r, session);
+    return `運動後${readingTime(r) ? ` ${readingTime(r)}` : ''}：${readingText(r)}${flags.length ? `（${flags.join('、')}）` : ''}`;
+  });
   const flags = Object.entries(FLAG_NAMES).filter(([key]) => session.flags?.[key])
     .map(([key, name]) => (key === 'pain' ? (session.dayPain && painText(session.dayPain) ? `疼痛（${painText(session.dayPain)}）` : name) : statusText(session, key)));
   // Followed pain that is gone today (all 0, 2026-11-27) is not flagged, but the record still says so.
@@ -38,6 +43,7 @@ export function sessionFacts(session) {
   return [
     String(session.classGoal || '').trim() && h('p', {}, `本堂小目標：${session.classGoal.trim()}`),
     vitals && h('p', { class: 'muted' }, vitals),
+    ...after.map((text) => h('p', { class: 'muted' }, text)),
     flags.length > 0 && h('p', {}, `當天狀況：${flags.join('、')}`),
     session.dayPain && painNoteText(session.dayPain) && h('p', {}, `上課前疼痛附註：${painNoteText(session.dayPain)}`),
     session.special && h('p', {}, `特殊狀況：${session.special}`),

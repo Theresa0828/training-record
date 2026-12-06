@@ -6,7 +6,7 @@ import * as store from './store.js';
 import {
   MAX_SETS, doneSessions, rowsFromSession, makeRow, makeSet, suggestProgression, applySuggestion, swapRow, commonSprings, moveRow, BAND,
   springKind, springForApparatus, patternCounts, dateKey, addDays, dateWithWeek, bookingFrom, partnerFor, planForPartner, ownHistory,
-  DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
+  fillSpots, DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
   isSplit, canSplit, splitSet, joinSet, sideOf,
 } from './core.js';
 import { me, team, mine, myPlan, myPlanId } from './team.js';
@@ -18,6 +18,7 @@ import { icon } from './icons.js';
 import { dragHandle } from './sortable.js';
 import { equipmentControl } from './equipment.js';
 import { lastClassCard } from './history.js';
+import { spotsButton, spotsSheet } from './spots.js';
 import { paramTile, paramChoice } from './param.js';
 import { swipeToDelete } from './swipe.js';
 import { assessmentSheet, editAssessment, latestSummary } from './assess.js';
@@ -88,9 +89,11 @@ function loadPlan(studentId, history) {
     const copy = JSON.parse(JSON.stringify(saved));
     // startingRows also writes an old Reformer bar the new way.
     copy.rows = copy.rows?.length ? startingRows(copy, []) : fromHistory();
+    fillSpots(copy.rows, doneSessions(store.all('sessions'), studentId));
     return copy;
   }
-  return { id: myPlanId(studentId), ...planOwner(studentId), rows: fromHistory(), used: false };
+  // Where each machine was set last time shows here too, as class will start from it (器材格數, 2026-12-06).
+  return { id: myPlanId(studentId), ...planOwner(studentId), rows: fillSpots(fromHistory(), doneSessions(store.all('sessions'), studentId)), used: false };
 }
 
 export function planView({ studentId }) {
@@ -355,7 +358,10 @@ export function planView({ studentId }) {
           row.kind === 'strength' && row.equipment !== BAND && weightTile(row),
           repsTile(row),
           setsTile(row)),
-      h('div', { class: 'plan-row-foot' }, extrasButton(row), sideButton(row)));
+      h('div', { class: 'plan-row-foot' }, extrasButton(row),
+        // 器材格數 (2026-12-06): written ahead when planning, or left for class.
+        spotsButton(row, () => spotsSheet(() => plan.rows.find((r) => r.id === row.id), change, { onClose: draw })),
+        sideButton(row)));
     const rowEl = h('div', { class: 'plan-row' }, body);
     // Swipe left, then tap 刪除, as on the class list (2026-11-26, 刪除動作的方式改成左滑點刪除); undo stays.
     swipeToDelete(rowEl, row.name, () => {
@@ -487,6 +493,6 @@ export function planView({ studentId }) {
         list,
         button('＋ 加入動作', () => openSheet('加入動作', (close) => exercisePicker(last?.kind || 'strength', (exercise) => {
           close();
-          change(() => plan.rows.push(makeRow(exercise, 3)));
+          change(() => plan.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId))[0]));
         }), { wide: true }), 'add-row'))));
 }

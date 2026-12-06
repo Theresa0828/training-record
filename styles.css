@@ -329,7 +329,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .guide .icon { color: var(--primary-text); }
 .guide-text { flex: 1; font-size: 16px; line-height: 1.35; }
 .guide.is-new .guide-text { animation: guide-in .24s var(--ease); }
-.vitals { display: grid; grid-template-columns: 1.1fr .75fr 1.15fr 1fr .95fr; gap: 8px; padding: 8px 12px; }
+.vitals { display: grid; grid-template-columns: 1.05fr .7fr 1fr 1.1fr 1fr .95fr; gap: 8px; padding: 8px 12px; }
 .vital {
   display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 12px; background: var(--surface); border: 0; border-radius: 16px; box-shadow: var(--card-shadow); overflow: hidden;
   color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: pan-x pan-y; min-width: 0; transition: transform .12s var(--ease);
@@ -699,10 +699,8 @@ h1 small, .stepper-value small { font-weight: 400; }
   .grid-name { padding-inline: 6px; }
   .grid-name-text { font-size: 13px; overflow-wrap: break-word; }
   .cell span + span { border-left: 0; border-top: 1px solid var(--line); height: auto; width: 70%; }
-  /* Five buttons do not fit one phone line: three, then two. */
-  .vitals { padding-inline: 8px; gap: 4px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .vitals .vital { grid-column: span 2; }
-  .vitals .vital:nth-child(n+4) { grid-column: span 3; }
+  /* Six buttons do not fit one phone line: three and three. */
+  .vitals { padding-inline: 8px; gap: 4px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .vital { flex-direction: column; gap: 0; padding: 3px 8px; }
   .chips-11 { grid-template-columns: repeat(6, 1fr); }
   .chips-10 { grid-template-columns: repeat(5, 1fr); }
@@ -1591,3 +1589,48 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
   .side-btn { flex-direction: column; align-items: center; gap: 0; padding-block: 4px; line-height: 1.25; }
   .side-btn .side-word, .side-btn .side-value { white-space: nowrap; }
 }
+
+/* 運動後血壓 (2026-12-06): the reading after exercise, outlined in the next-step colour for a student who should have one. */
+.vital.vital-after.is-due { box-shadow: 0 0 0 2px var(--next), var(--card-shadow); }
+.after-sheet .after-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.after-sheet .after-keypad { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.after-sheet .after-keypad .key { min-height: 52px; }
+.after-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.after-tabs .seg-btn { flex: 0 1 auto; }
+.after-flags { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert); color: var(--alert); font-weight: 500; }
+.after-flags .icon { flex: none; width: 20px; height: 20px; }
+.after-actions .btn.big { flex: 1 1 200px; }
+.after-due { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--soft); }
+.after-due p { margin: 0; }
+.after-due .btn { flex: none; box-shadow: 0 0 0 2px var(--next); }
+
+/* 器材格數 (2026-12-06): one button on the exercise, its spots written out once there are some. */
+.spot-btn { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 14px; background: transparent; color: var(--muted); font: 400 16px/1.35 var(--font); text-align: left; cursor: pointer; touch-action: pan-x pan-y; box-shadow: inset 0 0 0 1.5px var(--line); }
+.spot-btn.is-set { background: var(--soft); color: var(--fg); box-shadow: none; }
+.spot-btn .icon { flex: none; width: 18px; height: 18px; color: var(--primary-text); }
+.spot-btn .spot-text { min-width: 0; overflow-wrap: anywhere; }
+.spot-btn .spot-word { color: var(--muted); font-size: 13px; }
+.spot-btn:active { transform: scale(.98); }
+.panel .panel-spot { justify-self: start; width: fit-content; max-width: 100%; min-height: 40px; padding-block: 4px; font-size: 13px; }
+.panel .panel-spot.is-set { font-size: 16px; font-weight: 500; }
+.spot-list { display: grid; gap: 8px; }
+.spot-row { display: flex; align-items: center; gap: 8px; }
+.spot-row .param { flex: 1 1 auto; min-width: 0; }
+.spot-row .hold { flex: none; }
+.plan-row-foot .spot-btn { flex: 0 0 auto; max-width: 50%; min-height: 48px; }
+.pf-tick { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 56px; padding: 4px 12px 4px 4px; border: 0; border-radius: 14px; background: var(--bg); color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: pan-x pan-y; }
+.pf-tick .tick-box { margin: 0 8px; }
+.pf-tick.is-on .tick-box { background: var(--primary); box-shadow: none; }
+.pf-tick-text { display: grid; gap: 2px; }
+/* Before and after exercise, one class a line (2026-12-06). */
+.bp-list { display: grid; gap: 6px; }
+.bp-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 10px; padding: 8px 12px; border-radius: 12px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.bp-item .bp-date { grid-row: span 3; }
+.bp-item .bp-before { color: var(--muted); }
+.bp-item .bp-after { display: grid; gap: 2px; }
+.bp-item.is-flagged { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--alert); }
+.bp-flags { display: flex; align-items: center; gap: 6px; color: var(--alert); font-size: 13px; font-weight: 500; }
+.bp-flags .icon { width: 16px; height: 16px; flex: none; }
+.rp-bp { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.rp-bp > span:first-child { flex: none; color: var(--muted); font-size: 13px; }
+.rp-bp-values { display: grid; gap: 2px; }

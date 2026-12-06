@@ -8,7 +8,9 @@ import {
   bookingFrom, partnerFor, pairClassNumber, planForPartner, rowsFromSession, classTeacherId, classCountFor, termFor, termFields, ownHistory, planIdFor,
   STATUS_DETAILS, statusDetail, statusText, lastPainRecord, painToFollow, dayPainWritten, hasPain,
   isSplit, canSplit, splitSet, joinSet, sideOf, cellText,
+  makeReading, afterReadings, readingFlags, readingText, readingTime, afterDue, AFTER_FEELINGS, NO_COMPLAINT, spotsText, fillSpots,
 } from './core.js';
+import { spotsButton, spotsSheet } from './spots.js';
 import { kindLabel } from './today.js';
 import { exercisePicker, rememberSwaps } from './library.js';
 import { handoutButton } from './handout.js';
@@ -101,6 +103,8 @@ export function openSession(studentId, kind) {
     const partnerHistory = ownHistory(doneSessions(store.all('sessions'), partner.id), team(), me(), kind);
     rows = planForPartner(theirs ? rowsFromSession(theirs) : startingRows(store.get('plans', myPlanId(partner.id)), partnerHistory), history).rows;
   }
+  // 器材格數 (2026-12-06): where each machine was set last time, whichever teacher wrote it.
+  fillSpots(rows, doneSessions(store.all('sessions'), studentId));
   const session = {
     id: newId('ses'),
     studentId,
@@ -200,6 +204,8 @@ export function recordView({ studentId, kind, sessionId }) {
   const tableBody = h('div', { class: 'grid-body' });
   const vitalsBp = h('button', { type: 'button', class: 'vital', onclick: () => setMode('vitals') });
   const vitalsHr = h('button', { type: 'button', class: 'vital', onclick: () => setMode('vitals') });
+  // 運動後血壓 (2026-12-06): any number of readings after exercise, in a sheet of their own.
+  const vitalsAfter = h('button', { type: 'button', class: 'vital vital-after', onclick: () => openAfterSheet() });
   // 上課前疼痛 has its own button in the top line (2026-11-27): under the blood pressure it was missed when the list was long.
   const vitalsPain = h('button', { type: 'button', class: 'vital vital-pain', onclick: () => openDayPain() });
   const vitalsFlags = h('button', { type: 'button', class: 'vital', onclick: () => openDaySheet() });
@@ -572,6 +578,7 @@ export function recordView({ studentId, kind, sessionId }) {
     const media = rowMedia(store.all('photos'), session.id, row.id).length;
     const meta = [
       equipmentText(row),
+      spotsText(row),
       row.rpe ? `RPE ${row.rpe}` : '',
       painList(row).length ? `痛 ${painShort(row)}` : '',
       row.tags.length ? `${row.tags.length} 標籤` : '',
@@ -590,6 +597,16 @@ export function recordView({ studentId, kind, sessionId }) {
         : (previous?.bpSys ? `上次 ${previous.bpSys}/${previous.bpDia}` : '未量')));
     vitalsHr.replaceChildren(h('span', { class: 'vital-label' }, '心跳'),
       h('span', { class: 'vital-value' }, session.hr || (previous?.hr ? `上次 ${previous.hr}` : '未量')));
+    const readings = afterReadings(session);
+    const latest = readings[readings.length - 1];
+    const afterFlagged = !!latest && readingFlags(latest, session).length > 0;
+    // The top line has room for one number: the blood pressure, else SpO2, heart rate or what was felt.
+    const shortReading = (r) => (r.sys || r.dia ? `${r.sys || '—'}/${r.dia || '—'}` : r.spo2 ? `血氧 ${r.spo2}%` : r.hr ? `心跳 ${r.hr}` : (r.feel || []).join('、') || '已記');
+    const afterValue = latest ? `${shortReading(latest)}${readings.length > 1 ? `（${readings.length} 次）` : ''}`
+      : afterDue(student, session) ? '要量' : '有量才點';
+    vitalsAfter.classList.toggle('is-alert', afterFlagged);
+    vitalsAfter.replaceChildren(h('span', { class: 'vital-label' }, afterFlagged ? '運動後・注意' : '運動後'), h('span', { class: 'vital-value' }, afterValue));
+    vitalsAfter.setAttribute('aria-label', `運動後血壓：${latest ? `${readingText(latest)}${afterFlagged ? `，${readingFlags(latest, session).join('、')}` : ''}` : afterValue}，點一下記錄`);
     const written = dayPainWritten(session);
     const hurts = written ? hasPain(painScores(session.dayPain)) : !!session.flags.pain;
     const painValue = written ? (hurts ? painShort(session.dayPain) : '都不痛')
@@ -646,6 +663,8 @@ export function recordView({ studentId, kind, sessionId }) {
     // The pain to follow pulses until it is written, or until the first set is done; then it only stays outlined.
     vitalsPain.classList.toggle('is-next', painPulse());
     vitalsPain.classList.toggle('is-due', followPain() && anyDone);
+    // A student who should be measured after exercise: outlined once the class is under way, until a reading is in.
+    vitalsAfter.classList.toggle('is-due', anyDone && !!afterDue(student, session) && !afterReadings(session).length);
     addButton.classList.toggle('is-next', !session.rows.length && mode !== 'vitals');
     const message = guideMessage();
     if (message !== lastGuide) {
@@ -846,6 +865,7 @@ export function recordView({ studentId, kind, sessionId }) {
         renderPanel();
       }),
       set && row.kind === 'pilates' && springEditor(row, set),
+      set && spotsButton(row, () => openSpots(selected.row), 'panel-spot'),
       set && sideControl(row, set),
       set && h('div', { class: 'param-grid' },
         row.kind === 'strength' && row.equipment !== BAND && stepper(`${sideWord(set)}重量`, shownSide(set).weight, 'weight', [1, 2], 'kg'),
@@ -1036,7 +1056,7 @@ export function recordView({ studentId, kind, sessionId }) {
   function openPicker() {
     openSheet('加入動作', (close) => exercisePicker(session.kind, (exercise) => {
       close();
-      mutate(() => session.rows.push(makeRow(exercise, 3)));
+      mutate(() => session.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId))[0]));
       selected = { row: session.rows.length - 1, set: 0 };
       mode = 'set';
       buildGrid();
@@ -1059,6 +1079,143 @@ export function recordView({ studentId, kind, sessionId }) {
       refresh();
       toast(`已換成 ${exercise.name}`, { label: '復原', run: undo });
     }, { current }), { wide: true });
+  }
+
+  /** 器材格數 of one exercise (2026-12-06). The row is found again by its id, since 復原 puts a new copy in place. */
+  function openSpots(r) {
+    const id = session.rows[r]?.id;
+    const find = () => session.rows.find((row) => row.id === id);
+    spotsSheet(find, (fn) => {
+      mutate(fn);
+      const at = session.rows.indexOf(find());
+      if (at !== -1) paintName(at);
+    }, { onClose: refresh });
+  }
+
+  /**
+   * 運動後血壓 (2026-12-06, from the teachers' form): any number of readings after exercise, each with blood pressure,
+   * heart rate, SpO2, how the student felt and a note. Every tap is saved; what is high is marked but never blocks.
+   * A reading is made only once something is written, so opening and closing leaves nothing behind.
+   */
+  function openAfterSheet(onClosed) {
+    const fields = [['sys', '收縮壓', ''], ['dia', '舒張壓', ''], ['hr', '心跳', ''], ['spo2', '血氧', '%']];
+    const readings = afterReadings(session);
+    let currentId = readings[readings.length - 1]?.id || null;
+    let index = 0;
+    let typed = '';
+    const reading = () => (session.after || []).find((r) => r.id === currentId) || null;
+    const startAt = () => {
+      const r = reading();
+      const empty = r ? fields.findIndex(([key]) => !r[key]) : 0;
+      return empty === -1 ? 0 : empty;
+    };
+    index = startAt();
+    openSheet('運動後血壓', (close) => {
+      const wrap = h('div', { class: 'stack after-sheet' });
+      const note = h('input', { class: 'input', maxlength: 80, placeholder: '其他要記的，例：休息 3 分鐘後量', 'aria-label': '運動後的備註' });
+      const write = (fn, quiet = false) => {
+        const apply = () => {
+          let r = reading();
+          if (!r) {
+            r = makeReading();
+            session.after = [...(session.after || []), r];
+            currentId = r.id;
+          }
+          fn(r);
+        };
+        // Typing a note is saved without an undo step for every letter, as the other notes are.
+        if (quiet && reading()) { apply(); persist(); } else mutate(apply);
+        paintVitals();
+        paintGuide();
+      };
+      note.addEventListener('input', () => write((r) => { r.note = note.value; }, true));
+
+      function draw() {
+        const r = reading();
+        const list = afterReadings(session);
+        const flags = readingFlags(r, session);
+        if (document.activeElement !== note) note.value = r?.note || '';
+        wrap.replaceChildren(...[
+          // More than one reading in a class (休息後再量一次): each is its own tab, the last one open.
+          (list.length > 1 || (list.length > 0 && !r)) && h('div', { class: 'segmented after-tabs', role: 'tablist' },
+            list.map((item, i) => h('button', {
+              type: 'button',
+              class: 'btn chip-btn seg-btn',
+              role: 'tab',
+              'aria-selected': item.id === currentId ? 'true' : 'false',
+              'aria-pressed': item.id === currentId ? 'true' : 'false',
+              onclick: () => { currentId = item.id; typed = ''; index = startAt(); draw(); },
+            }, `第 ${i + 1} 次 ${readingTime(item)}`)),
+            !r && h('button', { type: 'button', class: 'btn chip-btn seg-btn', role: 'tab', 'aria-selected': 'true', 'aria-pressed': 'true' }, `第 ${list.length + 1} 次`)),
+          h('p', { class: 'muted small' }, session.bpSys || session.bpDia
+            ? `上課前 ${session.bpSys || '—'}/${session.bpDia || '—'}${session.hr ? `・心跳 ${session.hr}` : ''}`
+            : '上課前沒有量血壓'),
+          h('div', { class: 'vital-fields after-fields' }, fields.map(([key, label, unit], i) => h('button', {
+            type: 'button',
+            class: `vital-field${i === index ? ' is-active' : ''}`,
+            'aria-label': `${label} ${r?.[key] ? `${r[key]}${unit}` : '還沒寫'}`,
+            onclick: () => { index = i; typed = ''; draw(); },
+          }, h('span', { class: 'stepper-label' }, label), h('span', { class: 'vital-value' }, i === index && typed ? typed : (r?.[key] ? `${r[key]}${unit}` : '—'))))),
+          h('div', { class: 'keypad after-keypad' },
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d) => key(String(d))),
+            button('清除', () => {
+              typed = '';
+              if (reading()?.[fields[index][0]]) write((item) => { item[fields[index][0]] = null; });
+              draw();
+            }, 'key')),
+          flags.length > 0 && h('p', { class: 'after-flags', role: 'status' }, icon('warn'), h('span', {}, flags.join('、'))),
+          h('div', { class: 'field' },
+            h('div', { class: 'stepper-label' }, '學生說的感覺'),
+            h('div', { class: 'chips' }, [...new Set([...AFTER_FEELINGS, ...(r?.feel || [])])].map((item) => button(item, () => {
+              write((target) => {
+                const feel = (target.feel || []).filter((f) => f !== item);
+                const on = !(target.feel || []).includes(item);
+                // 沒有不舒服 and a complaint never stand together.
+                target.feel = !on ? feel : item === NO_COMPLAINT ? [NO_COMPLAINT] : [...feel.filter((f) => f !== NO_COMPLAINT), item];
+              });
+              draw();
+            }, 'chip-btn', { 'aria-pressed': (r?.feel || []).includes(item) ? 'true' : 'false' })))),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '備註'), note),
+          h('div', { class: 'row-wrap after-actions' },
+            button('完成', close, 'big primary'),
+            r && h('button', { type: 'button', class: 'btn', onclick: () => { currentId = null; typed = ''; index = 0; draw(); } }, icon('plus'), h('span', {}, '再量一次')),
+            r && holdButton('刪除這次', () => {
+              mutate(() => { session.after = (session.after || []).filter((item) => item.id !== r.id); });
+              const left = afterReadings(session);
+              currentId = left[left.length - 1]?.id || null;
+              typed = '';
+              index = startAt();
+              paintVitals();
+              paintGuide();
+              draw();
+              const gone = r.id;
+              toast('已刪除這次的運動後血壓', { label: '復原', run: () => { undo(); currentId = gone; typed = ''; index = startAt(); draw(); } });
+            }, 'ghost danger-text')),
+        ].filter(Boolean));
+      }
+
+      function key(digit) {
+        return h('button', {
+          type: 'button',
+          class: 'btn key',
+          'data-repeat': true,
+          onclick: () => {
+            typed += digit;
+            const [field] = fields[index];
+            if (typed.length >= expectedDigits(field, typed)) {
+              const value = Number(typed);
+              write((r) => { r[field] = value; });
+              typed = '';
+              if (index < fields.length - 1) index += 1;
+            }
+            draw();
+          },
+        }, digit);
+      }
+
+      draw();
+      return wrap;
+    }, { onClose: () => { paintVitals(); paintGuide(); onClosed?.(); } });
   }
 
   function openPainSheet(row) {
@@ -1286,7 +1443,19 @@ export function recordView({ studentId, kind, sessionId }) {
       const notes = h('textarea', { class: 'input', 'aria-label': '下次要注意的事', placeholder: '下次要注意的事' });
       notes.value = student.nextNotes || '';
       const canvas = signaturePad(session.studentSignature);
+      // A student who should be measured after exercise is reminded here once more; it never stops the class ending.
+      const afterSlot = h('div', {});
+      const paintAfter = () => {
+        const due = afterDue(student, session);
+        afterSlot.replaceChildren(due && !afterReadings(session).length
+          ? h('div', { class: 'after-due' },
+            h('p', {}, h('strong', {}, '還沒量運動後血壓'), h('span', { class: 'muted small' }, `（${due}）`)),
+            button('現在量', () => openAfterSheet(paintAfter), 'is-next'))
+          : '');
+      };
+      paintAfter();
       return h('div', { class: 'stack-lg' },
+        afterSlot,
         h('div', { class: 'stack' }, h('div', { class: 'stepper-label' }, '下次上課'), nextDateControl(studentId, paintClassInfo)),
         h('div', { class: 'stack' }, h('div', { class: 'stepper-label' }, '下次要注意的事'), notes),
         h('div', { class: 'stack no-select' },
@@ -1342,7 +1511,7 @@ export function recordView({ studentId, kind, sessionId }) {
         undoButton,
         finishButton)),
     banner,
-    h('div', { class: 'vitals' }, vitalsBp, vitalsHr, vitalsPain, vitalsFlags, noteButton),
+    h('div', { class: 'vitals' }, vitalsBp, vitalsHr, vitalsAfter, vitalsPain, vitalsFlags, noteButton),
     guideText,
     h('div', { class: 'record-main' },
       h('div', { class: 'grid' },

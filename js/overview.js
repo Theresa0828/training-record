@@ -7,6 +7,7 @@ import {
   dateKey, doneSessions, nextClassNumber, nextClassInfo, findStudentByName, studentForEvent, cleanBirthday, recentPain, painNoteText, learnedSummary, pilatesLevel,
   weightTrends, volumeSeries, ONE_RM_MAX_REPS, painSeries, overallStatus, bodyCompSummary, painList, painText, setPainMap,
   latestAssessment, problemCountText, problemText, openProblems, PROBLEM_STATUS, canDeleteStudent, classTeacherId, classCountFor, countViewerId, countsSeparately,
+  bpHistory, readingText, readingTime,
 } from './core.js';
 import { openPainSheet, painScores } from './painsheet.js';
 import { exportPdf } from './print.js';
@@ -146,6 +147,17 @@ export function editProfileSheet(student) {
     }
 
     const nextNotes = textArea('nextNotes', '例如：先確認左膝角度再加重');
+    // 運動後要量血壓 (2026-12-06): the class then reminds the teacher to take a reading after exercise.
+    const afterTick = h('button', { type: 'button', class: 'pf-tick', role: 'checkbox' });
+    const paintAfterTick = () => {
+      const on = !!current().afterBp;
+      afterTick.setAttribute('aria-checked', on ? 'true' : 'false');
+      afterTick.classList.toggle('is-on', on);
+      afterTick.replaceChildren(h('span', { class: 'tick-box' }, on ? icon('check') : ''),
+        h('span', { class: 'pf-tick-text' }, h('span', {}, '運動後要量血壓'), h('span', { class: 'muted small' }, '例如心血管疾病、高血壓、孕婦。勾了，上課時會提醒量。')));
+    };
+    afterTick.addEventListener('click', () => { saveFields({ afterBp: !current().afterBp }); paintAfterTick(); });
+    paintAfterTick();
     drawBody();
     drawBasis();
 
@@ -276,6 +288,7 @@ export function editProfileSheet(student) {
           h('div', { class: 'pf-body' }, figure,
             h('div', { class: 'stack' },
               field('疼痛與禁忌', '哪裡痛、哪些動作不能做', contra),
+              afterTick,
               problems))),
         step('3', '訓練目標', '根據上面 1、2 寫下想達成的事',
           basis,
@@ -474,7 +487,7 @@ function statusCard(history, span) {
   const status = overallStatus(history);
   const iconName = status.tone === 'up' ? 'up' : status.tone === 'alert' ? 'warn' : 'flat';
   const more = status.reasons.length > 1 || status.notes.length > 0;
-  return card(span, '整體狀態', null, () => statusSheet(status), h('span', { class: 'status-body' },
+  return card(span, '整體狀態', null, () => statusSheet(status, history), h('span', { class: 'status-body' },
     h('span', { class: 'status-mark' }, icon(iconName)),
     h('span', { class: 'card-head' }, status.label),
     h('span', { class: 'card-rest' }, status.notes[0] || status.detail),
@@ -482,15 +495,24 @@ function statusCard(history, span) {
 }
 
 /** Every reason behind the status, so the teacher can see why. */
-function statusSheet(status) {
+function statusSheet(status, history = []) {
   const marks = { alert: 'warn', up: 'up', flat: 'flat' };
+  const bp = bpHistory(history);
   openSheet(`整體狀態：${status.label}`, () => h('div', { class: 'stack' },
     status.reasons.length
       ? h('ul', { class: 'status-list' }, status.reasons.map((item) => h('li', { class: `status-${item.tone}` }, icon(marks[item.tone]), h('span', {}, item.text))))
       : h('p', { class: 'muted' }, status.detail),
     status.notes.length > 0 && h('div', { class: 'field' },
       h('div', { class: 'stepper-label' }, '減輕的動作當時的備註'),
-      status.notes.map((text) => h('p', {}, text)))));
+      status.notes.map((text) => h('p', {}, text))),
+    // 運動後血壓 (2026-12-06): before and after, class by class, newest first, so the change reads down the list.
+    bp.length > 0 && h('div', { class: 'field' },
+      h('div', { class: 'stepper-label' }, `血壓：上課前 → 運動後（最近 ${bp.length} 堂有量）`),
+      h('div', { class: 'bp-list' }, bp.map((item) => h('div', { class: `bp-item${item.flags.length ? ' is-flagged' : ''}` },
+        h('strong', { class: 'bp-date' }, item.date.slice(5).replace('-', '/')),
+        h('span', { class: 'bp-before' }, item.before ? `前 ${item.before.sys || '—'}/${item.before.dia || '—'}${item.before.hr ? `・心跳 ${item.before.hr}` : ''}` : '前 沒量'),
+        h('span', { class: 'bp-after' }, item.after.map((r) => h('span', {}, `後${item.after.length > 1 && readingTime(r) ? ` ${readingTime(r)}` : ''} ${readingText(r)}`))),
+        item.flags.length > 0 && h('span', { class: 'bp-flags' }, icon('warn'), item.flags.join('、'))))))));
 }
 
 function learnedSheet(summary) {

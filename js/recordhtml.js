@@ -5,6 +5,7 @@
 import {
   painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
+  spotsText, afterReadings, readingFlags, readingTime,
 } from './core.js';
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/g;
@@ -250,7 +251,8 @@ function exercisesHtml(session, apparatus = {}) {
     return `<th${cls ? ` class="${cls}"` : ''} width="${share}%" style="width:${share}%">${label}</th>`;
   }).join('');
   const body = rows.map((row, i) => {
-    const equipment = equipmentText(row) || (row.kind === 'pilates' ? apparatus[row.exerciseId] || '' : '');
+    const equipment = [equipmentText(row) || (row.kind === 'pilates' ? apparatus[row.exerciseId] || '' : ''),
+      spotsText(row) && `格數 ${spotsText(row)}`].filter(Boolean).join('・');
     // The note written when planning (2026-11-26) is named as such, so it is not read as something seen in class.
     const planNote = String(row.planNote || '').trim();
     const extra = [...(row.props || []), ...(row.tags || []), planNote ? `排課備註：${planNote}` : '',
@@ -356,6 +358,18 @@ export function buildRecordHtml({
   const hasBp = session.bpSys || session.bpDia;
   const bp = hasBp ? `血壓 ${esc(`${session.bpSys ?? '—'} / ${session.bpDia ?? '—'} mmHg`)}${isBpFlagged(session.bpSys, session.bpDia) ? '<span class="flag">（高於 120/80）</span>' : ''}` : '';
   const vitals = [bp, session.hr && esc(`心跳 ${session.hr} 次/分`)].filter(Boolean).join('、') || '沒有量';
+  // 運動後血壓 (2026-12-06): each reading with its time, what was marked, and what the student said.
+  const after = afterReadings(session).map((r) => {
+    const parts = [
+      r.sys || r.dia ? esc(`血壓 ${r.sys ?? '—'} / ${r.dia ?? '—'} mmHg`) : '',
+      r.hr ? esc(`心跳 ${r.hr} 次/分`) : '',
+      r.spo2 ? esc(`血氧 ${r.spo2}%`) : '',
+      (r.feel || []).length ? esc(`學生說：${r.feel.join('、')}`) : '',
+      String(r.note || '').trim() ? esc(String(r.note).trim()) : '',
+    ].filter(Boolean).join('、');
+    const flags = readingFlags(r, session);
+    return `${readingTime(r) ? `${esc(readingTime(r))}　` : ''}${parts}${flags.length ? `<span class="flag">（${esc(flags.join('、'))}）</span>` : ''}`;
+  }).join('<br>');
   const coachSign = safeImage(coachSignature);
   const studentSign = safeImage(session.studentSignature);
   // Each signature says whose it is; a missing one says so, so a blank is never read as signed.
@@ -395,6 +409,7 @@ ${alert}
 ${line('一對二', partnerName ? `和 ${esc(partnerName)} 一起上` : '')}
 ${line('本堂小目標', para(session.classGoal))}
 ${line('血壓、心跳', vitals)}
+${line('運動後', after)}
 ${line('今天的狀況', esc(condition))}
 ${line('上課前疼痛', dayPain ? esc(dayPain) : '沒有')}
 ${line('上課中疼痛', classPain ? esc(classPain) : '沒有')}

@@ -6,6 +6,7 @@ import * as store from './store.js';
 import {
   dateKey, doneSessions, nextClassInfo, learnedSummary, exerciseTrend, layRegion,
   reportRows, reportRegions, reportPain, effortLevel, BAND_COLORS, summaryForDate,
+  afterReadings,
 } from './core.js';
 import { termRing, calendarPage } from './charts.js';
 import { bodyMap } from './bodymap.js';
@@ -175,10 +176,25 @@ function exercisesCard(rows) {
       h('span', {}, '費力', ['low', 'mid', 'high'].map((level) => h('span', { class: 'rp-key' }, h('i', { class: `is-${level}` }), EFFORT_WORDS[level])))));
 }
 
+/**
+ * 運動前後的血壓 (2026-12-06, 士媞's answer: the student's report shows it): the numbers only, in plain ink, under
+ * 身體的感覺. Nothing is marked here; the teacher explains a high reading in person.
+ */
+function bpLine(session) {
+  const readings = afterReadings(session);
+  const last = readings[readings.length - 1];
+  if (!last || !(last.sys || last.dia || last.spo2)) return null;
+  const before = session.bpSys || session.bpDia ? `運動前 ${session.bpSys || '—'}/${session.bpDia || '—'}` : '';
+  const after = last.sys || last.dia ? `運動後 ${last.sys || '—'}/${last.dia || '—'}` : '';
+  return h('p', { class: 'rp-bp' }, h('span', {}, '血壓'),
+    h('span', { class: 'rp-bp-values' }, [before, after, last.spo2 ? `血氧 ${last.spo2}%` : ''].filter(Boolean).map((text) => h('span', {}, text))));
+}
+
 function painCard(session, history) {
   const items = reportPain(session, history);
+  const bp = bpLine(session);
   // Told calmly: the score in plain ink, and a drop since last time said as progress (2026-11-07).
-  if (!items.length) return card('span-2', '身體的感覺', h('p', { class: 'rp-none' }, icon('check'), '今天身體沒有不舒服'));
+  if (!items.length) return card('span-2', '身體的感覺', h('p', { class: 'rp-none' }, icon('check'), '今天身體沒有不舒服'), bp);
   const map = bodyMap(() => {}, { readOnly: true });
   map.update(Object.fromEntries(items.filter((i) => i.score > 0).map((i) => [i.part, i.score])), null);
   const change = (item) => {
@@ -191,7 +207,7 @@ function painCard(session, history) {
     h('div', { class: 'rp-pain-list' }, items.slice(0, 2).map((item) => h('div', {},
       h('p', { class: 'rp-say' }, `${item.part} `, h('b', { class: 'rp-score' }, `${item.score} 分`)),
       change(item))),
-      h('p', { class: 'rp-scale' }, '0 分是完全不痛'))));
+      h('p', { class: 'rp-scale' }, '0 分是完全不痛'))), bp);
 }
 
 /** One exercise's weight over the last classes: the one done most often that has a line to draw. */
