@@ -453,7 +453,7 @@ export function expectedDigits(field, typed) {
 }
 
 export function makeSet(plan = {}) {
-  return {
+  const set = {
     planWeight: plan.planWeight ?? plan.weight ?? 0,
     planReps: plan.planReps ?? plan.reps ?? 10,
     planSpring: plan.planSpring ?? plan.spring ?? '',
@@ -462,6 +462,55 @@ export function makeSet(plan = {}) {
     spring: plan.spring ?? plan.planSpring ?? '',
     done: false,
   };
+  if (plan.right) set.right = rightSide(plan.right);
+  return set;
+}
+
+// 單側動作記左右 (2026-12-04 使用者選「同一組記兩邊」): a set of a one-sided exercise is one set for both sides.
+// While both sides are the same it is an ordinary set. When they differ, set.right holds the right side and the
+// set's own weight and reps are the left side's. An iPad still on an older version reads only the left side and
+// leaves set.right as it is, so nothing is lost.
+function rightSide(from = {}) {
+  return {
+    planWeight: from.planWeight ?? from.weight ?? 0,
+    planReps: from.planReps ?? from.reps ?? 10,
+    weight: from.weight ?? from.planWeight ?? 0,
+    reps: from.reps ?? from.planReps ?? 10,
+  };
+}
+
+/** Whether this set has the two sides written apart. */
+export function isSplit(set) {
+  return !!(set && set.right && typeof set.right === 'object');
+}
+
+/** Whether a row may have its sides written apart: a strength exercise marked 單側, or one already split. */
+export function canSplit(row, exercise) {
+  if (!row) return false;
+  if ((row.sets || []).some(isSplit)) return true;
+  return row.kind === 'strength' && exercise?.tags?.side === '單側';
+}
+
+/** Starts writing the sides apart, the right side beginning as a copy of the set. */
+export function splitSet(set) {
+  if (!isSplit(set)) set.right = rightSide(set);
+  return set;
+}
+
+/** Back to one value for both sides; the left side's numbers stay. */
+export function joinSet(set) {
+  delete set.right;
+  return set;
+}
+
+/** One side of a set as { weight, reps, planWeight, planReps }: 'L' is the set itself, 'R' its right side. */
+export function sideOf(set, side) {
+  return side === 'R' && isSplit(set) ? set.right : set;
+}
+
+/** The finished sides of a set, each as { weight, reps }: one for an ordinary set, two for a split one. */
+export function doneSides(set) {
+  return isSplit(set) ? [set, set.right] : [set];
 }
 
 export function makeRow(exercise, setCount = 3, base = {}) {
@@ -503,8 +552,8 @@ export function rowsFromSession(session) {
     equipment: row.equipment || '',
     band: row.band || '',
     sets: row.sets.map((set) => makeSet(set.done
-      ? { weight: set.weight, reps: set.reps, spring: springWithoutBar(set.spring) }
-      : { weight: set.planWeight, reps: set.planReps, spring: springWithoutBar(set.planSpring) })),
+      ? { weight: set.weight, reps: set.reps, spring: springWithoutBar(set.spring), ...(isSplit(set) ? { right: { weight: set.right.weight, reps: set.right.reps } } : {}) }
+      : { weight: set.planWeight, reps: set.planReps, spring: springWithoutBar(set.planSpring), ...(isSplit(set) ? { right: { weight: set.right.planWeight, reps: set.right.planReps } } : {}) })),
     rpe: null,
     painScore: null,
     painParts: [],
@@ -520,7 +569,8 @@ export function rowsFromSession(session) {
 }
 
 export function rowMetTarget(row) {
-  return row.sets.length > 0 && row.sets.every((s) => s.done && s.reps >= s.planReps && s.weight >= s.planWeight);
+  return row.sets.length > 0 && row.sets.every((s) => s.done
+    && [s, ...(isSplit(s) ? [s.right] : [])].every((side) => side.reps >= side.planReps && side.weight >= side.planWeight));
 }
 
 /**
@@ -542,6 +592,8 @@ export function suggestProgression(exerciseId, history, step = 2) {
   if (latest.equipment && previous.equipment && latest.equipment !== previous.equipment) return null;
   if (!rowMetTarget(latest) || !rowMetTarget(previous)) return null;
   if ((latest.painScore || 0) >= 1) return null;
+  // Sides done apart last time: one number for both would undo the difference, so the teacher sets each side.
+  if (latest.sets.some(isSplit)) return null;
   const weight = Math.max(...latest.sets.map((s) => s.weight));
   if (!weight) return null;
   return { from: weight, to: weight + step };
@@ -1657,7 +1709,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v59';
+export const APP_VERSION = 'v60';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -1907,7 +1959,7 @@ export function planForPartner(rows, history) {
     const done = own.sets.filter((set) => set.done);
     copy.sets = row.sets.map((set, i) => {
       const from = done[Math.min(i, done.length - 1)];
-      return makeSet({ weight: from.weight, reps: from.reps, spring: springWithoutBar(from.spring) });
+      return makeSet({ weight: from.weight, reps: from.reps, spring: springWithoutBar(from.spring), ...(isSplit(from) ? { right: { weight: from.right.weight, reps: from.right.reps } } : {}) });
     });
     if (own.band) copy.band = own.band;
     return copy;
@@ -1931,7 +1983,12 @@ export function sessionVolume(session) {
   let total = 0;
   for (const row of session.rows || []) {
     if (row.kind !== 'strength' || row.equipment === BAND) continue;
-    for (const set of row.sets || []) if (set.done) total += (Number(set.weight) || 0) * (Number(set.reps) || 0);
+    for (const set of row.sets || []) {
+      if (!set.done) continue;
+      // A split set counts the average of its two sides, so writing the sides apart does not double the volume.
+      const sides = doneSides(set);
+      total += sides.reduce((sum, side) => sum + (Number(side.weight) || 0) * (Number(side.reps) || 0), 0) / sides.length;
+    }
   }
   return Math.round(total);
 }
@@ -1943,6 +2000,19 @@ export function volumeSeries(history, limit = 12) {
     .filter((point) => point.volume > 0)
     .slice(0, limit)
     .reverse();
+}
+
+/** The heaviest weight, most reps and best estimate among some sets (or sides of sets). */
+function trendSummary(sets) {
+  // The set the estimate came from, so the chart can say which one it was.
+  const best = sets.reduce((top, s) => (estimateOneRm(s.weight, s.reps) > estimateOneRm(top.weight, top.reps) ? s : top), sets[0]);
+  const e1rm = estimateOneRm(best.weight, best.reps);
+  return {
+    weight: Math.max(...sets.map((s) => s.weight)),
+    reps: Math.max(...sets.map((s) => s.reps)),
+    e1rm,
+    e1rmSet: e1rm ? `${best.weight} kg × ${best.reps} 下` : '',
+  };
 }
 
 /** Weight per session for the overview trend, oldest first. */
@@ -1957,16 +2027,18 @@ export function exerciseTrend(exerciseId, history, limit = 8) {
     equipment = equipment || row.equipment || '';
     const done = row.sets.filter((s) => s.done);
     if (done.length) {
-      // The set the estimate came from, so the chart can say which one it was.
-      const best = done.reduce((top, s) => (estimateOneRm(s.weight, s.reps) > estimateOneRm(top.weight, top.reps) ? s : top), done[0]);
-      const e1rm = estimateOneRm(best.weight, best.reps);
-      points.push({
-        date: session.date,
-        weight: Math.max(...done.map((s) => s.weight)),
-        reps: Math.max(...done.map((s) => s.reps)),
-        e1rm,
-        e1rmSet: e1rm ? `${best.weight} kg × ${best.reps} 下` : '',
-      });
+      const point = { date: session.date, ...trendSummary(done.flatMap(doneSides)) };
+      // Sides written apart: each side gets its own line too (2026-12-04). An ordinary set counts for both sides.
+      if (done.some(isSplit)) {
+        point.split = true;
+        point.left = trendSummary(done.map((s) => sideOf(s, 'L')));
+        point.right = trendSummary(done.map((s) => sideOf(s, 'R')));
+      } else {
+        const both = trendSummary(done);
+        point.left = both;
+        point.right = both;
+      }
+      points.push(point);
     }
     if (points.length === limit) break;
   }
@@ -2102,7 +2174,23 @@ export function painShort(row) {
 }
 
 export function setText(row, set) {
+  if (isSplit(set)) return `左 ${setLoad(row, set)}×${set.reps}・右 ${setLoad(row, set.right)}×${set.right.reps}`;
   return `${setLoad(row, set)}×${set.reps}`;
+}
+
+/**
+ * What a cell of the class list shows: the load and the reps. A split set writes left/right only where the two
+ * sides differ (8, 10/6), so the cell keeps its two halves; the corner says 左/右.
+ */
+export function cellText(row, set, useActual = true) {
+  const reps = (side) => String(useActual ? side.reps : side.planReps);
+  if (!isSplit(set)) return { load: setLoad(row, set, useActual), reps: reps(set), split: false };
+  const pair = (a, b) => (a === b ? a : `${a}/${b}`);
+  return {
+    load: pair(setLoad(row, set, useActual), setLoad(row, set.right, useActual)),
+    reps: pair(reps(set), reps(set.right)),
+    split: true,
+  };
 }
 
 // A plan note's usual words are split off at Chinese and Western list marks, never at spaces, so English text
@@ -2246,6 +2334,7 @@ export function swapRow(rows, index, exercise, history = []) {
     weight: pastSet?.weight ?? 0,
     spring: pastSet?.spring ?? '',
     reps: pastSet?.reps ?? left[0]?.reps ?? row.sets[0]?.reps ?? 10,
+    ...(isSplit(pastSet) ? { right: { weight: pastSet.right.weight, reps: pastSet.right.reps } } : {}),
   });
   fresh.equipment = past?.equipment || '';
   fresh.band = past?.band || '';
@@ -2538,8 +2627,33 @@ export function springParts(text, apparatus) {
 
 /** The heaviest finished set of an exercise in a class, on the given equipment ('' matches any). */
 function heaviest(row) {
-  const done = row.sets.filter((s) => s.done && s.weight > 0);
-  return done.length ? Math.max(...done.map((s) => s.weight)) : 0;
+  const weights = row.sets.filter((s) => s.done).flatMap(doneSides).map((s) => s.weight).filter((w) => w > 0);
+  return weights.length ? Math.max(...weights) : 0;
+}
+
+/** 10 下, or 8–10 下 when the sets differ. */
+function repsRange(sets) {
+  const reps = [...new Set(sets.map((s) => s.reps).filter(Boolean))].sort((a, b) => a - b);
+  return reps.length ? (reps.length === 1 ? `${reps[0]} 下` : `${reps[0]}–${reps.at(-1)} 下`) : '';
+}
+
+/**
+ * 左 10 下・右 6 下, or 左 8 kg × 10 下・右 6 kg × 6 下 when the weights differ too (2026-12-04 學生報告兩邊都寫).
+ * '' when no finished set had its sides apart.
+ */
+export function sidesText(row) {
+  const done = row.sets.filter((s) => s.done);
+  if (!done.some(isSplit)) return '';
+  const side = (key) => {
+    const sets = done.map((s) => sideOf(s, key));
+    const weights = sets.map((s) => s.weight).filter((w) => w > 0);
+    return { weight: weights.length ? Math.max(...weights) : 0, reps: repsRange(sets) };
+  };
+  const left = side('L');
+  const right = side('R');
+  const weighed = row.kind === 'strength' && row.equipment !== BAND && left.weight !== right.weight;
+  const one = (word, s) => `${word} ${weighed ? `${s.weight ? `${s.weight} kg` : '自體'} × ` : ''}${s.reps || '—'}`;
+  return `${one('左', left)}・${one('右', right)}`;
 }
 
 /**
@@ -2550,7 +2664,6 @@ export function reportRows(session, history, find = () => null) {
   return session.rows.filter((row) => row.sets.some((s) => s.done)).map((row) => {
     const exercise = find(row.exerciseId);
     const done = row.sets.filter((s) => s.done);
-    const reps = [...new Set(done.map((s) => s.reps).filter(Boolean))].sort((a, b) => a - b);
     const group = row.kind === 'pilates' ? exercise?.tags?.region : exercise?.group;
     let amount;
     if (row.kind === 'pilates') {
@@ -2576,7 +2689,8 @@ export function reportRows(session, history, find = () => null) {
       equipment: row.kind === 'pilates' ? (exercise?.group || '') : (row.equipment || ''),
       region: layRegion(group),
       amount,
-      reps: reps.length ? (reps.length === 1 ? `${reps[0]} 下` : `${reps[0]}–${reps.at(-1)} 下`) : '',
+      reps: repsRange(done),
+      sides: sidesText(row),
       sets: done.length,
       rpe: row.rpe || null,
     };

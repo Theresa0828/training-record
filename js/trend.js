@@ -24,16 +24,23 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
   // A bodyweight exercise has no weight to follow, so its chart follows the reps.
   const byReps = metric === 'weight' && points.every((p) => !p.weight);
   const unit = byReps ? '下' : 'kg';
-  const value = (p) => (metric === 'e1rm' ? p.e1rm : byReps ? p.reps : p.weight);
-  const describe = (p) => (metric === 'e1rm'
-    ? `${shortDate(p.date)}：推估 ${p.e1rm} kg（從 ${p.e1rmSet} 推算）`
-    : byReps ? `${shortDate(p.date)}：${p.reps} 下` : `${shortDate(p.date)}：${p.weight} kg × ${p.reps} 下`);
+  const of = (p) => (metric === 'e1rm' ? p.e1rm : byReps ? p.reps : p.weight);
+  // 單側動作左右不一樣 (2026-12-04): once the sides were written apart, each side has its own line.
+  const sided = points.some((p) => p.split && p.left && p.right);
+  const lines = sided ? [{ key: 'left', word: '左' }, { key: 'right', word: '右' }] : [{ key: '', word: '' }];
+  const pick = (p, key) => (key ? p[key] : p);
+  const value = (p, key = '') => of(pick(p, key));
+  const one = (p) => (metric === 'e1rm'
+    ? `推估 ${p.e1rm} kg（從 ${p.e1rmSet} 推算）`
+    : byReps ? `${p.reps} 下` : `${p.weight} kg × ${p.reps} 下`);
+  const describe = (p) => `${shortDate(p.date)}：${sided ? lines.map((line) => `${line.word} ${one(p[line.key])}`).join('・') : one(p)}`;
   const first = points[0];
   const last = points[points.length - 1];
-  const change = Math.round((value(last) - value(first)) * 10) / 10;
+  const changeOf = (key) => Math.round((value(last, key) - value(first, key)) * 10) / 10;
+  const change = changeOf('');
 
   const width = available;
-  const { low, high, ticks } = trendScale(points.map(value));
+  const { low, high, ticks } = trendScale(lines.flatMap((line) => points.map((p) => value(p, line.key))));
   const start = days(first.date);
   const span = days(last.date) - start || 1;
   const x = (p) => LEFT + ((days(p.date) - start) / span) * (width - LEFT - RIGHT);
@@ -49,17 +56,22 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
   chart.append(
     svg('text', { x: LEFT, y: HEIGHT - 6, class: 'trend-axis' }, shortDate(first.date)),
     svg('text', { x: width - RIGHT, y: HEIGHT - 6, 'text-anchor': 'end', class: 'trend-axis' }, shortDate(last.date)),
-    svg('polyline', { points: points.map((p) => `${x(p)},${y(value(p))}`).join(' '), class: 'trend-line' }),
+    ...lines.map((line) => svg('polyline', { points: points.map((p) => `${x(p)},${y(value(p, line.key))}`).join(' '), class: `trend-line${line.key === 'right' ? ' is-right' : ''}` })),
   );
 
   const readout = h('p', { class: 'trend-readout' });
-  const dots = points.map((p) => svg('circle', { cx: x(p), cy: y(value(p)), r: 4, class: 'trend-dot' }));
+  const dots = lines.flatMap((line) => points.map((p, i) => {
+    const dot = svg('circle', { cx: x(p), cy: y(value(p, line.key)), r: 4, class: `trend-dot${line.key === 'right' ? ' is-right' : ''}` });
+    dot.dataset.index = String(i);
+    return dot;
+  }));
   chart.append(...dots);
   const select = (index) => {
     readout.textContent = describe(points[index]);
-    dots.forEach((dot, i) => {
-      dot.setAttribute('r', i === index ? 7 : 4);
-      dot.classList.toggle('is-on', i === index);
+    dots.forEach((dot) => {
+      const on = Number(dot.dataset.index) === index;
+      dot.setAttribute('r', on ? 7 : 4);
+      dot.classList.toggle('is-on', on);
     });
   };
   // Each point owns the space up to halfway to its neighbours, so a finger never has to hit the dot itself.
@@ -80,12 +92,22 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
   return h('section', { class: 'trend-card' },
     h('div', { class: 'trend-head' },
       h('h3', { class: 'trend-name' }, name),
-      h('span', { class: 'trend-now' }, String(value(last)), h('small', {}, ` ${unit}`))),
-    h('p', { class: 'trend-change' }, change === 0
-      ? `最近 ${points.length} 次持平`
-      : `最近 ${points.length} 次${change > 0 ? '增加' : '減少'} ${Math.abs(change)} ${unit}`),
+      sided
+        ? h('span', { class: 'trend-now is-sided' }, `左 ${value(last, 'left')}・右 ${value(last, 'right')}`, h('small', {}, ` ${unit}`))
+        : h('span', { class: 'trend-now' }, String(value(last)), h('small', {}, ` ${unit}`))),
+    h('p', { class: 'trend-change' }, sided
+      ? `最近 ${points.length} 次 ${lines.map((line) => `${line.word}${changeText(changeOf(line.key), unit)}`).join('、')}`
+      : change === 0
+        ? `最近 ${points.length} 次持平`
+        : `最近 ${points.length} 次${change > 0 ? '增加' : '減少'} ${Math.abs(change)} ${unit}`),
+    sided && h('p', { class: 'trend-legend' },
+      h('span', {}, h('i', { class: 'trend-key' }), '左邊'), h('span', {}, h('i', { class: 'trend-key is-right' }), '右邊')),
     chart,
     readout);
+}
+
+function changeText(change, unit) {
+  return change === 0 ? '持平' : `${change > 0 ? '增加' : '減少'} ${Math.abs(change)} ${unit}`;
 }
 
 /** Training volume per class as thin bars; tapping a bar names its class. */

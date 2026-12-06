@@ -1549,3 +1549,45 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .fixed-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 12px 16px; border-radius: 18px; background: var(--done); color: var(--on-done); }
 .fixed-note p { margin: 0; }
 
+/* 單側動作記左右 (2026-12-04): one set holds both sides; the corner of a split cell says 左/右. */
+.cell-side { position: absolute; top: 2px; left: 6px; font-size: 13px; line-height: 1.2; font-weight: 500; color: var(--muted); }
+.cell.is-done .cell-side { color: inherit; opacity: .8; }
+.cell.is-split span { font-size: 16px; }
+.side-control { display: flex; gap: 8px; align-items: stretch; }
+.side-control .side-split { min-height: 44px; }
+.side-control.is-split .side-seg { flex: 1 1 auto; }
+.side-btn { min-height: 48px; display: flex; gap: 8px; justify-content: center; align-items: baseline; }
+.side-btn .side-word { font-weight: 700; }
+.side-btn .side-value { font-variant-numeric: tabular-nums; }
+.side-join { flex: none; min-height: 48px; }
+@media (max-width: 640px) {
+  /* Phone cells stack load over reps, so the label gets its own line at the top instead of a corner. */
+  .cell.is-split { padding-top: 13px; }
+  .cell.is-split span { font-size: 13px; }
+  .cell-side { top: 1px; left: 0; right: 0; text-align: center; line-height: 1.1; }
+}
+.plan-row-foot { display: flex; gap: 8px; align-items: stretch; }
+.plan-row-foot .plan-extra { flex: 1 1 auto; min-width: 0; }
+.plan-row-foot .plan-side { flex: none; min-height: 48px; }
+.rp-reps b.rp-sides { display: grid; font-size: 16px; line-height: 1.3; }
+/* The right side's line is dashed with hollow dots, so the two sides read apart without a new colour (2026-12-04). */
+.trend-line.is-right { stroke-dasharray: 6 5; }
+.trend-dot.is-right { fill: var(--surface); stroke: var(--primary); }
+.trend-legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin: 0; }
+.trend-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.trend-key { display: inline-block; width: 22px; border-top: 2px solid var(--primary); }
+.trend-key.is-right { border-top-style: dashed; }
+/* The chosen side is marked lightly: the solid accent stays on the one main button (做完了). */
+.side-btn[aria-pressed="true"] { background: var(--next-soft); color: var(--fg); box-shadow: inset 0 0 0 2px var(--primary); }
+.param-grid.is-split { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.param-grid.is-split.is-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.param-grid.is-split.is-band > :nth-child(2) { grid-row: span 2; grid-column: 2; }
+@media (max-width: 640px) {
+  /* Phones: one box a line like the other rows; left side, right side, then 組數 last. */
+  .param-grid.is-split, .param-grid.is-split.is-band { grid-template-columns: minmax(0, 1fr); }
+  .param-grid.is-split:not(.is-band) > :nth-child(3), .param-grid.is-split.is-band > :nth-child(2) { order: 1; grid-row: auto; grid-column: auto; }
+}
+@media (max-width: 640px) {
+  .side-btn { flex-direction: column; align-items: center; gap: 0; padding-block: 4px; line-height: 1.25; }
+  .side-btn .side-word, .side-btn .side-value { white-space: nowrap; }
+}

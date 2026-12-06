@@ -164,7 +164,9 @@ function exercisesCard(rows) {
         h('span', { class: 'rp-eq' }, row.equipment ? equipmentIcon(row.equipment) : icon('dumbbell')),
         h('span', { class: 'rp-name' }, h('b', { class: row.name.length > 16 ? 'is-long' : '' }, row.name), h('small', {}, [row.equipment, row.region].filter(Boolean).join('・')))),
       amountCell(row),
-      h('span', { class: 'rp-reps' }, h('b', {}, row.reps || '—'),
+      h('span', { class: 'rp-reps' },
+        // 單側動作左右不一樣 (2026-12-04): each side on its own line, 左 10 下 / 右 6 下.
+        row.sides ? h('b', { class: 'rp-sides' }, row.sides.split('・').map((line) => h('span', {}, line))) : h('b', {}, row.reps || '—'),
         h('span', { class: 'rp-sets', 'aria-label': `${row.sets} 組` }, Array.from({ length: row.sets }, () => h('i')))),
       effortCell(row.rpe)))),
     h('p', { class: 'rp-legend' },

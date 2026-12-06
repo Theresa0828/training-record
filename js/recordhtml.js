@@ -3,7 +3,7 @@
 // words. One file per class, with the student's profile as it was that day, so an old goal or contraindication
 // is never lost when the profile changes. Pure: no screen, no storage, so it is tested in Node.
 import {
-  painList, painText, painNoteText, setLoad, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
+  painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
 } from './core.js';
 
@@ -128,11 +128,13 @@ function dateText(key) {
 function setsHtml(row) {
   const done = (row.sets || []).filter((s) => s.done);
   if (!done.length) return '沒有做';
-  return done.map((set) => {
-    const load = setLoad(row, set);
+  const one = (side) => {
+    const load = setLoad(row, side);
     const unit = row.kind !== 'pilates' && /^\d+(\.\d+)?$/.test(load) ? ' kg' : '';
-    return `<span class="set">${esc(`${load}${unit} × ${set.reps ?? ''}`)}</span>`;
-  }).join('、');
+    return `${load}${unit} × ${side.reps ?? ''}`;
+  };
+  // 單側動作左右不一樣 (2026-12-04): 左 8 kg × 10／右 6 kg × 6, still one set.
+  return done.map((set) => `<span class="set">${esc(isSplit(set) ? `左 ${one(set)}／右 ${one(set.right)}` : one(set))}</span>`).join('、');
 }
 
 // Column shares of the page width. Google's PDF conversion spreads columns evenly unless told, which squeezed the

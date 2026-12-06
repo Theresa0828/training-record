@@ -7,6 +7,7 @@ import {
   doneSessions, startingRows, isBpFlagged, expectedDigits, resolveStaleDraft, swapRow, commonSprings, nextClassNumber, classLabel, moveRow, setLoad, equipmentText, BAND, effortLevel,
   bookingFrom, partnerFor, pairClassNumber, planForPartner, rowsFromSession, classTeacherId, classCountFor, termFor, termFields, ownHistory, planIdFor,
   STATUS_DETAILS, statusDetail, statusText, lastPainRecord, painToFollow, dayPainWritten, hasPain,
+  isSplit, canSplit, splitSet, joinSet, sideOf, cellText,
 } from './core.js';
 import { kindLabel } from './today.js';
 import { exercisePicker, rememberSwaps } from './library.js';
@@ -190,6 +191,8 @@ export function recordView({ studentId, kind, sessionId }) {
   let mode = session.status === 'draft' && !session.bpSys && !session.hr && !session.rows.some((row) => row.sets.some((s) => s.done)) ? 'vitals' : 'set';
   let drawnMode = null;
   let bumped = null;
+  // Which side the numbers below change when a set has its sides apart (單側動作記左右, 2026-12-04).
+  let editSide = 'L';
   let lastGuide = '';
   const cells = [];
 
@@ -447,7 +450,7 @@ export function recordView({ studentId, kind, sessionId }) {
       // An empty cell adds one more set, copied from the last one.
       mutate(() => {
         const last = row.sets[row.sets.length - 1];
-        const copy = last ? { weight: last.weight, reps: last.reps, spring: last.spring } : {};
+        const copy = last ? { weight: last.weight, reps: last.reps, spring: last.spring, ...(isSplit(last) ? { right: { weight: last.right.weight, reps: last.right.reps } } : {}) } : {};
         const next = makeSet(copy);
         next.done = true;
         row.sets.push(next);
@@ -543,15 +546,22 @@ export function recordView({ studentId, kind, sessionId }) {
       return;
     }
     cell.disabled = false;
-    const changed = set.weight !== set.planWeight || set.reps !== set.planReps || set.spring !== set.planSpring;
+    const changed = set.weight !== set.planWeight || set.reps !== set.planReps || set.spring !== set.planSpring
+      || (isSplit(set) && (set.right.weight !== set.right.planWeight || set.right.reps !== set.right.planReps));
     cell.classList.remove('is-empty');
     cell.classList.toggle('is-done', set.done);
     cell.classList.toggle('is-changed', changed);
     cell.classList.toggle('is-next', isSelected && !set.done && mode === 'set' && !painPulse());
     cell.classList.toggle('is-spring', row.kind === 'pilates');
-    a.textContent = setLoad(row, set);
-    b.textContent = set.reps;
-    cell.setAttribute('aria-label', `${row.name} 第${SET_NAMES[s]}組 ${a.textContent} ${b.textContent} 下${set.done ? ' 已完成' : ''}`);
+    const text = cellText(row, set);
+    cell.classList.toggle('is-split', text.split);
+    // The corner says the two numbers are 左/右, in that order.
+    a.replaceChildren(...(text.split ? [h('small', { class: 'cell-side', 'aria-hidden': 'true' }, '左/右')] : []), text.load);
+    b.textContent = text.reps;
+    const said = text.split
+      ? `左邊 ${setLoad(row, set)} ${set.reps} 下，右邊 ${setLoad(row, set.right)} ${set.right.reps} 下`
+      : `${text.load} ${text.reps} 下`;
+    cell.setAttribute('aria-label', `${row.name} 第${SET_NAMES[s]}組 ${said}${set.done ? ' 已完成' : ''}`);
   }
 
   function paintName(r) {
@@ -655,16 +665,33 @@ export function recordView({ studentId, kind, sessionId }) {
     renderPanel();
   }
 
-  function adjustSet(field, delta) {
+  /**
+   * The selected set and the later ones not done yet, each as the side(s) a change goes to. Later sets follow the
+   * change, so a load change takes one tap, not five. With the sides apart only the chosen side changes, and the
+   * later sets take the split too, since a weaker side usually stays weaker for the rest of the exercise.
+   */
+  function sidesToChange() {
     const row = session.rows[selected.row];
+    const split = isSplit(row.sets[selected.set]);
+    const sides = [];
+    for (let s = selected.set; s < row.sets.length; s++) {
+      const set = row.sets[s];
+      if (s > selected.set && set.done) continue;
+      if (split) sides.push(sideOf(splitSet(set), editSide));
+      else sides.push(set, ...(isSplit(set) ? [set.right] : []));
+    }
+    return sides;
+  }
+
+  /** Which side the numbers show: the chosen one when the sides are apart. */
+  function shownSide(set) {
+    return isSplit(set) ? sideOf(set, editSide) : set;
+  }
+
+  function adjustSet(field, delta) {
     bumped = field;
     mutate(() => {
-      for (let s = selected.set; s < row.sets.length; s++) {
-        const set = row.sets[s];
-        // Later sets not done yet follow the change, so a load change takes one tap, not five.
-        if (s > selected.set && set.done) continue;
-        set[field] = Math.max(0, Math.round((set[field] + delta) * 100) / 100);
-      }
+      for (const side of sidesToChange()) side[field] = Math.max(0, Math.round((side[field] + delta) * 100) / 100);
     });
     for (let s = selected.set; s < MAX_SETS; s++) paintCell(selected.row, s);
     renderPanel();
@@ -673,16 +700,54 @@ export function recordView({ studentId, kind, sessionId }) {
   /** Types a value directly and carries it to the later sets still to do, like the buttons do. */
   function typeSet(field, label, unit) {
     const row = session.rows[selected.row];
-    numberSheet(`${row.name} ${label}`, row.sets[selected.set][field], unit, field === 'weight', (value) => {
+    const set = row.sets[selected.set];
+    const word = isSplit(set) ? (editSide === 'R' ? '右邊' : '左邊') : '';
+    numberSheet(`${row.name} ${word}${label}`, shownSide(set)[field], unit, field === 'weight', (value) => {
       bumped = field;
       mutate(() => {
-        for (let s = selected.set; s < row.sets.length; s++) {
-          if (s === selected.set || !row.sets[s].done) row.sets[s][field] = value;
-        }
+        for (const side of sidesToChange()) side[field] = value;
       });
       for (let s = selected.set; s < MAX_SETS; s++) paintCell(selected.row, s);
       renderPanel();
     });
+  }
+
+  /**
+   * 左右不一樣 for a one-sided exercise (2026-12-04): splits this set and the later ones not done yet, then shows
+   * the right side, the one usually changed. 兩邊一樣 puts them back to one value, with 復原.
+   */
+  function sideControl(row, set) {
+    if (!canSplit(row, store.get('exercises', row.exerciseId))) return null;
+    const following = () => row.sets.filter((other, s) => s === selected.set || (s > selected.set && !other.done));
+    const repaint = () => {
+      for (let s = 0; s < MAX_SETS; s++) paintCell(selected.row, s);
+      renderPanel();
+    };
+    if (!isSplit(set)) {
+      return h('div', { class: 'side-control' },
+        button('左右不一樣', () => {
+          mutate(() => following().forEach(splitSet));
+          editSide = 'R';
+          repaint();
+        }, 'chip-btn side-split', { 'aria-label': `${row.name} 左右不一樣，分開記左邊和右邊` }));
+    }
+    const choice = (key, word) => {
+      const side = sideOf(set, key);
+      return h('button', {
+        type: 'button',
+        class: 'btn chip-btn seg-btn side-btn',
+        'aria-pressed': editSide === key ? 'true' : 'false',
+        onclick: () => { editSide = key; renderPanel(); },
+      }, h('span', { class: 'side-word' }, word), h('span', { class: 'side-value' }, `${setLoad(row, side)}${row.kind === 'strength' && side.weight && row.equipment !== BAND ? ' kg' : ''} × ${side.reps}`));
+    };
+    return h('div', { class: 'side-control is-split', role: 'group', 'aria-label': '下面的數字改哪一邊' },
+      h('div', { class: 'segmented side-seg' }, choice('L', '左邊'), choice('R', '右邊')),
+      button('兩邊一樣', () => {
+        mutate(() => following().forEach(joinSet));
+        editSide = 'L';
+        repaint();
+        toast(`${row.name} 改回兩邊一樣（用左邊的數字）`, { label: '復原', run: undo });
+      }, 'ghost side-join'));
   }
 
   function stepper(label, value, field, steps, unit) {
@@ -745,10 +810,15 @@ export function recordView({ studentId, kind, sessionId }) {
       tools && h('div', { class: 'panel-tools' }, tools));
   }
 
+  function sideWord(set) {
+    return isSplit(set) ? (editSide === 'R' ? '右邊' : '左邊') : '';
+  }
+
   function setTab() {
     const row = session.rows[selected.row];
     const set = row.sets[selected.set];
-    const planText = set ? `計畫 ${setLoad(row, set, false)} × ${set.planReps ?? '—'}` : '';
+    const planned = set && cellText(row, set, false);
+    const planText = set ? `計畫 ${planned.load} × ${planned.reps ?? '—'}${/[/]/.test(`${planned.load}${planned.reps}`) ? '（左/右）' : ''}` : '';
     const open = row.sets.findIndex((s) => !s.done);
     return [
       panelTop(row, set && `第${SET_NAMES[selected.set]}組・${planText}`, [
@@ -776,9 +846,10 @@ export function recordView({ studentId, kind, sessionId }) {
         renderPanel();
       }),
       set && row.kind === 'pilates' && springEditor(row, set),
+      set && sideControl(row, set),
       set && h('div', { class: 'param-grid' },
-        row.kind === 'strength' && row.equipment !== BAND && stepper('重量', set.weight, 'weight', [1, 2], 'kg'),
-        stepper('次數', set.reps, 'reps', [1, 2])),
+        row.kind === 'strength' && row.equipment !== BAND && stepper(`${sideWord(set)}重量`, shownSide(set).weight, 'weight', [1, 2], 'kg'),
+        stepper(`${sideWord(set)}次數`, shownSide(set).reps, 'reps', [1, 2])),
       // The one main button and the smaller ones share a row.
       set && h('div', { class: 'panel-do' },
         !set.done && h('button', {

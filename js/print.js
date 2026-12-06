@@ -1,7 +1,7 @@
 // Lays sessions out like the MRE005 paper form: three classes a page, eight rows, five sets.
 import { toast } from './dom.js';
 import * as store from './store.js';
-import { MAX_SETS, painNoteText, painText, rowDetails, setLoad } from './core.js';
+import { MAX_SETS, painNoteText, painText, rowDetails, setLoad, isSplit } from './core.js';
 import { call, isConnected } from './sync.js';
 import { classTeacher, me } from './team.js';
 
@@ -25,8 +25,11 @@ function rowsHtml(session) {
     for (let s = 0; s < MAX_SETS; s++) {
       const set = row?.sets[s];
       const shown = set && set.done;
-      const first = shown ? setLoad(row, set) : '';
-      html += `<td class="sub">${escapeHtml(first)}</td><td class="sub">${shown ? escapeHtml(set.reps) : ''}</td>`;
+      // 單側動作左右不一樣 (2026-12-04): 左8/右6 where the two sides differ.
+      const pair = (l, r) => (!shown ? '' : !isSplit(set) || String(l) === String(r) ? String(l) : `左${l}/右${r}`);
+      const first = shown ? pair(setLoad(row, set), isSplit(set) ? setLoad(row, set.right) : '') : '';
+      const reps = shown ? pair(set.reps, set.right?.reps) : '';
+      html += `<td class="sub">${escapeHtml(first)}</td><td class="sub">${escapeHtml(reps)}</td>`;
     }
     if (i === 0) html += `<td class="note" rowspan="${count}">${noteHtml(session)}</td>`;
     html += '</tr>';
