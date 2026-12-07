@@ -178,7 +178,8 @@ export function parseBookingTitle(title, teacher) {
   const text = String(title || '').trim();
   if (!teacher || !text.startsWith(teacher) || !text.includes('一對一')) return null;
   const match = text.match(/[（(]([^（）()]+)[）)]/);
-  const student = match ? match[1].trim() : '';
+  // Marks are never part of the name here either (2026-12-07): 老師名一對一（#王小明） is 王小明.
+  const student = match ? match[1].trim().split(/[\s　]+/).map(cleanWord).filter(Boolean).join(' ') : '';
   if (!student) return null;
   return { student, kind: text.includes('皮拉提斯') ? 'pilates' : 'strength' };
 }
@@ -345,6 +346,38 @@ export function misreadStudents(students, sessions) {
   const found = students.filter((s) => !s.deleted && !s.demo && misreadStudentName(s.name))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   return { clear: found.filter((s) => !used(s)), keep: found.filter(used) };
+}
+
+/**
+ * A card named with a mark an older version, or an iPad still on it, read from the calendar (#張國蘋, 2026-12-07):
+ * the name without the marks, or '' when there are none or what is left is not one plain name (#事假 stays for the
+ * admin's list of misread cards).
+ */
+export function nameWithoutMarks(name) {
+  const text = String(name || '').trim();
+  const cleaned = text.split(/[\s　]+/).map(cleanWord).filter(Boolean).join(' ');
+  if (!cleaned || cleaned === text) return '';
+  const parsed = parseOwnTitle(cleaned);
+  const person = parsed && !parsed.open && parsed.people.length === 1 ? parsed.people[0] : null;
+  return person && person.student === cleaned && !person.change && !person.birthday ? cleaned : '';
+}
+
+/**
+ * Cards to rename without their marks: { student, name }. A card whose clean name another card already has is left
+ * as it is (the admin merges or clears it), so two people are never made into one by the app alone. The old name
+ * is kept as another way of writing the name, so an iPad still on the older version finds the same card.
+ */
+export function markedNameFixes(students) {
+  const live = students.filter((s) => !s.deleted);
+  const taken = new Set(live.flatMap((s) => [s.name, ...(s.aliases || [])]));
+  const fixes = [];
+  for (const student of live) {
+    const name = nameWithoutMarks(student.name);
+    if (!name || taken.has(name)) continue;
+    taken.add(name);
+    fixes.push({ student, name });
+  }
+  return fixes;
 }
 
 /** The older one-name reading, kept for anything that only needs the name and birthday. */
@@ -1899,7 +1932,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v63';
+export const APP_VERSION = 'v64';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

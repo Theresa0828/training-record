@@ -1,6 +1,6 @@
 import { h, button, go, tab, tabBar, refreshView } from './dom.js';
 import * as store from './store.js';
-import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory } from './core.js';
+import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory, markedNameFixes } from './core.js';
 import { calendarsHere, currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
@@ -196,8 +196,19 @@ function welcome() {
     button('先看示範', () => { loadDemo(); refreshView(); }, 'ghost'));
 }
 
+/**
+ * Cards an older version named with a mark (#張國蘋) get the clean name before bookings are matched (2026-12-07),
+ * so the same student does not get a second card. Sample students are left alone.
+ */
+function tidyMarkedNames() {
+  for (const { student, name } of markedNameFixes(store.all('students').filter((s) => !s.demo))) {
+    store.save('students', { ...student, name, aliases: [...new Set([...(student.aliases || []), student.name])] });
+  }
+}
+
 export function todayView() {
   const today = dateKey();
+  tidyMarkedNames();
   const booked = store.all('events').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   // A booking for a student deleted in the last 30 days (2026-11-25) makes no new card: it is listed apart, so the
   // student can still be brought back without a namesake appearing beside them.
