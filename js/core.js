@@ -215,6 +215,12 @@ const LATIN_WORD = /^[A-Za-z][A-Za-z.'’-]*$/;
 // Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal; a 討論會 (2026-12-03).
 const NO_CLASS = /可排|吃飯|討論會|\bSONO\b/i;
 const DASHES = /[-－—–]/g;
+// Marks and symbols are never part of a name (2026-12-07 the user: #王小明 is 王小明): #, *, !, ★, emoji…
+// Only what a real name may hold stays: letters, digits, the dot of 阿布·都拉, the dash and dot of Latin names.
+const MARKS_AT_START = /^[^\p{L}\p{N}（(]+/u;
+const NOT_IN_NAME = /[^\p{L}\p{N}·・.'’\-－]/gu;
+const NAME_EDGE = /^[·・.'’\-－]+|[·・.'’\-－]+$/g;
+const cleanWord = (word) => word.replace(NOT_IN_NAME, '').replace(NAME_EDGE, '');
 
 /**
  * The colleagues' short ways of writing leave (2026-12-02): (假-病) and 病假- are 病假, (假-事) and 事假- are 事假,
@@ -240,7 +246,7 @@ const LEAVE_ONLY = /^[（(]?\s*(?:假\s*[-－—–]\s*\S{1,2}|\S{0,3}假|\S{0,4
  */
 function parseTitlePerson(part) {
   // 隔週 in front only says the student comes every other week (2026-12-03): it is a note, not leave.
-  let text = String(part || '').trim().replace(/^隔週\s*[-－—–]?\s*/, '');
+  let text = String(part || '').trim().replace(MARKS_AT_START, '').replace(/^隔週\s*[-－—–]?\s*/, '');
   let change = '';
   const bracket = text.match(/^[（(]?\s*([^（）()\s]{1,8})\s*[）)]\s*/);
   // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明, 魚off-王小明.
@@ -264,7 +270,7 @@ function parseTitlePerson(part) {
     const leave = notes.map((note) => note.trim()).find((note) => note && LEAVE_ONLY.test(note));
     if (leave) change = leaveReason(leave);
   }
-  const words = text.split(/[\s　]+/).filter(Boolean);
+  const words = text.split(/[\s　]+/).map(cleanWord).filter(Boolean);
   while (words.length > 1 && NOTE_WORD.test(words[0])) words.shift();
   // Leave written after the name with a space (王小明 特休, 王小明 事假) is the change, not a note to drop.
   if (!change) {
@@ -278,8 +284,8 @@ function parseTitlePerson(part) {
   for (;;) {
     const stuck = name.match(/^(.+?)(\d{4})$/);
     if (stuck) { birthday = birthday || stuck[2]; name = stuck[1]; continue; }
-    // A comma or colon left behind (王小明，0828) is not part of the name either.
-    const shorter = name.replace(/[，,、。:：;；]+$/, '').replace(NAME_NOTES, '').replace(HONORIFICS, '').trim();
+    // A mark left behind (王小明-0828, 王小明.0828) is not part of the name either.
+    const shorter = name.replace(NAME_EDGE, '').replace(NAME_NOTES, '').replace(HONORIFICS, '').trim();
     // A name is at least two characters, so 林先生 alone stays as it is.
     if (shorter !== name && shorter.length >= 2) { name = shorter; continue; }
     break;
@@ -296,7 +302,7 @@ function parseTitlePerson(part) {
  * Returns null when a name cannot be read.
  */
 export function parseOwnTitle(title) {
-  let text = String(title || '').replace(/【[^】]*】/g, '').trim();
+  let text = String(title || '').replace(/【[^】]*】/g, '').trim().replace(MARKS_AT_START, '');
   if (!text) return null;
   if (NO_CLASS.test(text)) return { open: true, people: [] };
   if (/^[（(]?\s*假\s*[-－—–]\s*師\s*[）)]?\s*$/.test(text)) return { open: true, people: [] };
@@ -1893,7 +1899,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v62';
+export const APP_VERSION = 'v63';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
