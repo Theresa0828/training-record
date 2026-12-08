@@ -1932,7 +1932,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v66';
+export const APP_VERSION = 'v67';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3749,4 +3749,188 @@ export function weekFlows({ bookings, students, sessions, monday, today, now = '
   }
   const graduated = (students || []).filter((s) => !s.deleted && s.archived && s.archivedAt >= monday && s.archivedAt < end);
   return { returned: returned.sort((a, b) => b.days - a.days), graduated };
+}
+
+// ---- Trainge 通知信 (2026-12-09, v67, 課程儀表板第三段) ----
+// The cloud reads the Trainge mails into a ledger (orders, booked classes, from a monthly export too); these work out
+// what is left, who each Trainge customer is, and what was bought in a week.
+
+/** 票券快到期: within this many days, with at least this many classes still unused (第十三輪表單). */
+export const EXPIRE_REMIND_DAYS = 30;
+export const EXPIRE_REMIND_LEFT = 3;
+
+/** Tickets belong to one course: its number (02, 05), or the whole name when it has none. */
+export function traingeCourseKey(course) {
+  const text = String(course || '').trim();
+  const m = text.match(/^(\d+)\s*\./);
+  return m ? m[1] : text;
+}
+
+const ledgerDay = (text) => String(text || '').slice(0, 10);
+
+/**
+ * Classes left per Trainge customer and course (2026-12-09). orders: { orderNo, cid, course, count, orderAt, expires,
+ * refunded, expired, and from a monthly export: left, asOf }; slots: { cid, course, date, time, state }.
+ * A class booked (not cancelled or moved) that has begun used a ticket. Classes go to orders oldest first; for an order
+ * a monthly export has seen, what Trainge said then counts for the classes up to that day, and only the classes after
+ * are added (the mails may have missed some before). An account with no known purchase is left out.
+ * Returns [{ cid, course, name, bought, used, left, over, size, expires, first, last, lastClass }].
+ */
+export function traingeAccounts({ orders = [], slots = [], today, now = '23:59' }) {
+  const accounts = new Map();
+  const account = (cid, course) => {
+    const key = `${cid}|${traingeCourseKey(course)}`;
+    if (!accounts.has(key)) accounts.set(key, { cid, course: traingeCourseKey(course), name: String(course || '').trim(), orders: [], held: [] });
+    return accounts.get(key);
+  };
+  for (const o of orders) if (o?.cid && Number(o.count) > 0) account(o.cid, o.course).orders.push(o);
+  for (const s of slots) {
+    if (!s?.cid || s.state !== 'booked' || !s.date) continue;
+    if (s.date < today || (s.date === today && String(s.time || '') <= now)) account(s.cid, s.course).held.push(s);
+  }
+  const out = [];
+  for (const a of accounts.values()) {
+    if (!a.orders.length) continue;
+    const list = a.orders.map((o) => {
+      const cap = Math.max(0, Number(o.count) - Number(o.refunded || 0) - Number(o.expired || 0));
+      const asOf = ledgerDay(o.asOf);
+      // What Trainge said at the export: classes used by then.
+      const snap = asOf ? Math.max(0, cap - Number(o.left ?? cap)) : 0;
+      return { o, at: ledgerDay(o.orderAt), asOf, cap, snap, pre: 0, post: 0 };
+    }).sort((x, y) => x.at.localeCompare(y.at) || String(x.o.orderNo).localeCompare(String(y.o.orderNo)));
+    const usedOf = (x) => (x.asOf ? Math.max(x.snap, x.pre) + x.post : x.pre + x.post);
+    let over = 0;
+    const held = a.held.sort((x, y) => x.date.localeCompare(y.date) || String(x.time).localeCompare(String(y.time)));
+    for (const s of held) {
+      const fits = (x) => usedOf(x) < x.cap;
+      const order = list.find((x) => (!x.at || x.at <= s.date) && fits(x)) || list.find(fits);
+      if (!order) { over++; continue; }
+      if (order.asOf && s.date <= order.asOf) order.pre++;
+      else order.post++;
+    }
+    const lefts = list.map((x) => ({ x, left: Math.max(0, x.cap - usedOf(x)) }));
+    const leftAll = lefts.reduce((sum, l) => sum + l.left, 0);
+    const open = lefts.filter((l) => l.left > 0 && l.x.o.expires).map((l) => String(l.x.o.expires)).sort();
+    const newest = list.at(-1);
+    out.push({
+      cid: a.cid, course: a.course, name: a.name,
+      bought: list.reduce((sum, x) => sum + x.cap, 0),
+      used: list.reduce((sum, x) => sum + usedOf(x), 0) + over,
+      left: Math.max(0, leftAll - over), over,
+      size: Number(newest.o.count) || 0, expires: open[0] || '',
+      first: list[0].at, last: newest.at, lastClass: held.at(-1)?.date || '',
+    });
+  }
+  return out;
+}
+
+/** A name with marks, notes and honorifics off, to compare a Trainge nickname with a student card. */
+function plainName(text) {
+  return traingeTeacherWord(text).replace(NAME_NOTES, '').replace(HONORIFICS, '');
+}
+
+/**
+ * Which student card each Trainge customer is (2026-12-09). A class booked in Trainge with the same teacher, day and
+ * time as a class in the teacher's own calendar is the same student; most such classes win (in a 一對二, the name that
+ * matches). A customer with none of those is matched by name, when exactly one student has that name.
+ * slots: ledger slots (teacher is the word Trainge writes); people: { cid: nickname }; bookings: calendar bookings
+ * ({ teacherId, date, time, student }); staff: colleagues ([] before colleagues joined: every teacherId is '').
+ * Returns a Map of cid → student id.
+ */
+export function traingeLinks({ slots = [], people = {}, bookings = [], students = [], staff = [] }) {
+  const keys = bookingKeys(bookings, students);
+  const byId = new Map((students || []).map((s) => [s.id, s]));
+  const at = new Map();
+  (bookings || []).forEach((b, i) => {
+    if (!byId.has(keys[i])) return;
+    const slot = `${b.teacherId || ''}|${b.date}|${b.time}`;
+    if (!at.has(slot)) at.set(slot, new Set());
+    at.get(slot).add(keys[i]);
+  });
+  const teamOn = (staff || []).some((p) => !p.disabled);
+  const votes = new Map();
+  for (const s of slots) {
+    if (!s?.cid || !s.date || !s.time || s.state === 'moved') continue;
+    const teacherId = teamOn ? traingeTeacherId(s.teacher, staff) : '';
+    if (teamOn && !teacherId) continue;
+    let found = [...(at.get(`${teacherId}|${s.date}|${s.time}`) || [])];
+    if (found.length > 1) found = found.filter((id) => sameTraingeName(people[s.cid], byId.get(id).name));
+    if (found.length !== 1) continue;
+    if (!votes.has(s.cid)) votes.set(s.cid, new Map());
+    const tally = votes.get(s.cid);
+    tally.set(found[0], (tally.get(found[0]) || 0) + 1);
+  }
+  const links = new Map();
+  for (const [cid, tally] of votes) {
+    const best = [...tally.entries()].sort((x, y) => y[1] - x[1]
+      || Number(sameTraingeName(people[cid], byId.get(y[0]).name)) - Number(sameTraingeName(people[cid], byId.get(x[0]).name)));
+    links.set(cid, best[0][0]);
+  }
+  const live = (students || []).filter((s) => !s.deleted);
+  for (const [cid, nick] of Object.entries(people || {})) {
+    if (links.has(cid) || !plainName(nick)) continue;
+    const same = live.filter((s) => plainName(s.name) === plainName(nick));
+    if (same.length === 1) links.set(cid, same[0].id);
+  }
+  return links;
+}
+
+/**
+ * Trainge's classes left per student card, for 快上完 (studentAlerts' traingeLeft). Only courses in use: bought or
+ * taken within the last 90 days; a student with two courses (重訓 and 皮拉提斯) has them added up.
+ * Returns { [studentId]: { left, size, expires } }.
+ */
+export function traingeLeftByStudent(accounts, links, today) {
+  const out = {};
+  for (const a of accounts || []) {
+    const id = links.get(a.cid);
+    if (!id) continue;
+    const recent = [a.last, a.lastClass].filter(Boolean).sort().at(-1) || '';
+    if (!recent || dayGap(recent, today) > ABSENT_LIMIT_DAYS) continue;
+    const had = out[id];
+    out[id] = had
+      ? { left: had.left + a.left, size: Math.max(had.size, a.size), expires: [had.expires, a.expires].filter(Boolean).sort()[0] || '' }
+      : { left: a.left, size: a.size, expires: a.expires };
+  }
+  return out;
+}
+
+/**
+ * 初次購課 and 已續約 in a week (2026-12-09): orders bought from `from` up to `to` (not included). First when the
+ * customer had no earlier order of any course. `paid` adds the amounts when the cloud sent them (managers only).
+ * Each entry: { student (or null), name, cid, course, count, paid }.
+ */
+export function traingePurchases({ orders = [], people = {}, links = new Map(), students = [], from, to }) {
+  const byId = new Map((students || []).map((s) => [s.id, s]));
+  const order = (x, y) => String(x.orderAt).localeCompare(String(y.orderAt)) || String(x.orderNo).localeCompare(String(y.orderNo));
+  // Each customer's very first order; the old classes moved in on 2026-09-16 count as one.
+  const firstOf = new Map();
+  for (const o of [...orders].filter((x) => x?.cid && ledgerDay(x.orderAt)).sort(order)) if (!firstOf.has(o.cid)) firstOf.set(o.cid, o);
+  const first = [];
+  const again = [];
+  let paid = null;
+  for (const o of [...orders].filter(Boolean).sort(order)) {
+    const day = ledgerDay(o?.orderAt);
+    if (!o?.cid || day < from || day >= to) continue;
+    const student = byId.get(links.get(o.cid)) || null;
+    if (student?.deleted) continue;
+    const entry = { student, name: student?.name || people[o.cid] || '', cid: o.cid, course: o.course || '', count: Number(o.count) || 0, paid: typeof o.paid === 'number' ? o.paid : null };
+    (firstOf.get(o.cid) === o ? first : again).push(entry);
+    if (entry.paid !== null) paid = (paid || 0) + entry.paid;
+  }
+  return { first, again, paid };
+}
+
+/** 票券快到期: a student card whose tickets end within 30 days with 3 or more unused (第十三輪表單). */
+export function expiringTickets({ accounts = [], links = new Map(), students = [], today }) {
+  const byId = new Map((students || []).map((s) => [s.id, s]));
+  const out = [];
+  for (const a of accounts) {
+    const student = byId.get(links.get(a.cid));
+    if (!student || student.deleted || student.archived || !a.expires || a.left < EXPIRE_REMIND_LEFT) continue;
+    const days = dayGap(today, a.expires);
+    if (days < 0 || days > EXPIRE_REMIND_DAYS) continue;
+    out.push({ student, left: a.left, expires: a.expires, days, course: a.name });
+  }
+  return out.sort((x, y) => x.days - y.days || y.left - x.left);
 }

@@ -2,7 +2,8 @@
  * 本週 (2026-12-08, v66, 課程儀表板第二段). A teacher sees their own week: who was booked, classes held, leave and why,
  * and who needs a word now (剩 2 堂以內, 21 天沒來, 請假超過 1 個月). An admin sees every teacher: the one thing to do now,
  * the totals (a student with two teachers once), a row per teacher, and the classes by kind and time of day.
- * Read from the teachers' own booking calendars, like the Trainge check. No money here.
+ * Read from the teachers' own booking calendars, like the Trainge check. From v67 the Trainge mails add what is left to
+ * charge, who bought this week, tickets running out, and (managers only) the money bought.
  */
 import { h, button, openSheet, currentView, refreshView, tabBar, go } from './dom.js';
 import { icon } from './icons.js';
@@ -10,10 +11,12 @@ import * as store from './store.js';
 import { call, isConnected, calendarsHere, connection } from './sync.js';
 import { team, me, visible } from './team.js';
 import { traingeByTeacher, openTraingeEveryone, refreshTrainge } from './trainge.js';
+import { ledgerFor, refreshLedger } from './traingemail.js';
 import {
   dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, traingeBookings,
   traingeSkipped, traingeNames, weekTrend, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
-  STATUS_RULES, RETURN_DAYS,
+  STATUS_RULES, RETURN_DAYS, traingeAccounts, traingeLinks, traingeLeftByStudent, traingePurchases, expiringTickets,
+  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT,
 } from './core.js';
 
 const FRESH_MS = 10 * 60 * 1000;
@@ -216,26 +219,34 @@ function endingCard(alerts, cls) {
   const fromTrainge = alerts.fewLeft.some((a) => a.source === 'trainge');
   const people = alerts.unrecorded.length;
   const classes = alerts.unrecorded.reduce((sum, u) => sum + u.count, 0);
+  // Trainge's count and the app's disagree: someone forgot to record, or Trainge charged wrongly.
+  const differs = alerts.fewLeft.filter((a) => a.source === 'trainge' && a.differs !== null);
   const chip = (a) => {
     const note = [a.left ? `剩 ${a.left} 堂` : '這期上完了', a.source === 'calendar' && `含 ${a.unrecorded} 堂沒記錄`].filter(Boolean).join('，');
     return button(a.student.name, openStudent(a.student), `wk-chip${a.source === 'calendar' ? ' is-estimate' : ''}`, { 'aria-label': `${a.student.name}，${note}，打開總覽` });
   };
   return h('section', { class: `card wk-ending ${cls}` },
     h('div', { class: 'wk-card-head' }, h('h2', { class: 'card-title' }, '快上完'),
-      fromTrainge ? source('sys', 'Trainge') : source('app', 'App 第幾堂＋日曆')),
+      // Each source this card used: some students may have Trainge's count, others only the app's (2026-12-09).
+      fromTrainge && source('sys', 'Trainge'), (!fromTrainge || alerts.fewLeft.some((a) => a.source !== 'trainge')) && source('app', 'App 第幾堂＋日曆')),
     h('div', { class: 'wk-endcols' }, ...cols.map(([label, pick]) => {
       const list = alerts.fewLeft.filter(pick);
       return h('div', { class: `wk-endcol${list.length ? '' : ' is-empty'}` },
         h('div', { class: 'wk-endcol-head' }, h('b', {}, String(list.length)), h('span', {}, label)),
         list.length > 0 && h('div', { class: 'wk-chips' }, ...list.map(chip)));
     })),
-    (dashed || people > 0) && h('div', { class: 'wk-endfoot' },
+    (dashed || people > 0 || differs.length > 0) && h('div', { class: 'wk-endfoot' },
       dashed && h('span', { class: 'wk-legend-dash' }, h('span', { class: 'wk-dash', 'aria-hidden': 'true' }), '有課沒記錄，已先扣掉'),
       people > 0 && button([`${classes} 堂沒記錄・${people} 位`, icon('next')],
         () => openSheet('上完了、App 沒記錄', () => h('div', { class: 'stack' },
           h('p', { class: 'muted' }, '日曆上這幾堂已經上過，App 沒有按「完成上課」（30 天內）。快上完的剩幾堂已經先扣掉；在學生的總覽用「第幾堂」的＋／−修正，以後就準了。'),
           h('ul', { class: 'wk-rows' }, ...alerts.unrecorded.map((u) => studentRow(u.student, `${u.count} 堂沒記錄`, `${dayText(u.since)} 起`)))), { wide: true }),
-        'ghost wk-missed', { 'aria-label': `${classes} 堂上完了、App 沒記錄，${people} 位，點開看是誰` })));
+        'ghost wk-missed', { 'aria-label': `${classes} 堂上完了、App 沒記錄，${people} 位，點開看是誰` }),
+      differs.length > 0 && button([`App 算的不一樣・${differs.length} 位`, icon('next')],
+        () => openSheet('Trainge 和 App 不一樣', () => h('div', { class: 'stack' },
+          h('p', { class: 'muted' }, '快上完用 Trainge 的剩幾堂。App 的第幾堂（扣掉日曆上沒記錄的課）算出來不一樣：可能有課沒在 App 記錄，或 Trainge 扣錯了。'),
+          h('ul', { class: 'wk-rows' }, ...differs.map((a) => studentRow(a.student, `Trainge 剩 ${a.left} 堂`, `App 算剩 ${a.differs} 堂`)))), { wide: true }),
+        'ghost wk-missed', { 'aria-label': `Trainge 和 App 算的剩幾堂不一樣，${differs.length} 位，點開看是誰` })));
 }
 
 /** One line of 客戶流入／流出: what, where it comes from, how many, and who. */
@@ -260,22 +271,42 @@ function flowCard(title, rows, cls, total) {
     pending > 0 && h('p', { class: 'wk-flow-later' }, '「—」之後才算得出來，見「怎麼算的」'));
 }
 
-function flowCards(flows, cls) {
+function flowCards(flows, cls, tickets) {
   const returned = flows.returned.map((r) => ({ ...r, note: `隔 ${r.days} 天` }));
   const graduated = flows.graduated.map((s) => ({ student: s, name: s.name }));
+  const bought = (list) => list.map((b) => ({ student: b.student, name: b.name, note: `${b.count} 堂` }));
+  const first = tickets && bought(tickets.buys.first);
+  const again = tickets && bought(tickets.buys.again);
   return [
     flowCard('客戶流入', [
-      { label: '初次購課', src: ['sys', 'Trainge 通知信'], later: '讀 Trainge 信以後' },
+      { label: '初次購課', src: ['sys', 'Trainge 通知信'], list: first, later: '讀 Trainge 信以後' },
       { label: '瞌睡、沉睡客戶回歸', src: ['cal', '日曆'], list: returned },
       { label: '團隊內交接', src: ['tap', '老師點'], later: '轉介做好以後' },
       { label: '續報、流轉', src: ['ask', '待確認'], later: '等主管說明' },
-    ], cls, returned.length),
+    ], cls, returned.length + (first?.length || 0)),
     flowCard('客戶流出', [
       { label: '已畢業', src: ['tap', '老師封存'], list: graduated },
       { label: '轉介他人', src: ['tap', '老師點'], later: '轉介做好以後' },
-      { label: '已續約購課', src: ['sys', 'Trainge 通知信'], later: '讀 Trainge 信以後' },
+      { label: '已續約購課', src: ['sys', 'Trainge 通知信'], list: again, later: '讀 Trainge 信以後' },
     ], cls, graduated.length),
   ];
+}
+
+const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+/** What was bought this week, for managers only (2026-12-08 使用者：金額要記，只有管理者看得到). */
+function moneyCard(tickets, cls) {
+  const { buys, paid, lastPaid } = tickets;
+  const count = buys.first.length + buys.again.length;
+  const diff = lastPaid === null ? null : paid - lastPaid;
+  return h('section', { class: `card wk-money ${cls}` },
+    h('div', { class: 'wk-card-head' }, h('h2', { class: 'card-title' }, '購課金額'), source('sys', 'Trainge 通知信')),
+    h('div', { class: 'wk-money-row' },
+      h('b', { class: 'wk-money-n' }, money(paid || 0)),
+      h('span', { class: 'wk-money-note' }, `${count} 筆・初次 ${buys.first.length}・續約 ${buys.again.length}`),
+      diff !== null && h('span', { class: `wk-change${diff > 0 ? ' is-up' : ''}` },
+        diff === 0 ? '和上週一樣' : `${diff > 0 ? '↑' : '↓'} ${money(Math.abs(diff))} 比上週`)),
+    h('p', { class: 'muted small' }, '只有管理者看得到。'));
 }
 
 /** Leave by reason, one bar in parts; 颱風 and 國定假日 below it, not counted. */
@@ -306,6 +337,7 @@ function alertGroups(alerts) {
     alerts.fewLeft.length > 0 && { key: 'few', title: `剩 ${FEW_CLASSES_LEFT} 堂以內`, rows: alerts.fewLeft.map((a) => studentRow(a.student, a.left ? `剩 ${a.left} 堂` : '這期上完了', nextText(a.next))) },
     alerts.longLeave.length > 0 && { key: 'leave', title: '請假超過 1 個月', rows: alerts.longLeave.map((a) => studentRow(a.student, `請假 ${a.days} 天`, `${dayText(a.since)} 起・${a.reason}`)) },
     alerts.absent.length > 0 && { key: 'absent', title: `${STATUS_RULES.absentDays} 天沒來`, rows: alerts.absent.map((a) => studentRow(a.student, `${a.days} 天沒來`, nextText(a.next))) },
+    alerts.expiring?.length > 0 && { key: 'expire', title: '票券快到期', rows: alerts.expiring.map((a) => studentRow(a.student, `剩 ${a.left} 堂`, `${dayText(a.expires)} 到期`)) },
   ].filter(Boolean);
 }
 
@@ -314,7 +346,7 @@ function alertsCard(alerts, cls) {
   const groups = alertGroups(alerts).filter((g) => g.key !== 'few');
   return h('section', { class: `card wk-alerts ${cls}` },
     h('h2', { class: 'card-title' }, '要注意的學生'),
-    !groups.length && h('p', { class: 'muted' }, '沒有很久沒來或請長假的學生。'),
+    !groups.length && h('p', { class: 'muted' }, '沒有很久沒來、請長假或票券快到期的學生。'),
     ...groups.map((g) => h('div', { class: 'wk-group' }, h('h3', {}, g.title, h('span', { class: 'muted' }, ` ${g.rows.length} 位`)), h('ul', { class: 'wk-rows' }, ...g.rows))));
 }
 
@@ -372,7 +404,9 @@ function nowCard(trainge, alerts) {
       ? { text: `${alerts.longLeave.length} 位請假超過 1 個月`, note: '問問老師要不要聯絡', act: () => open('請假超過 1 個月', groups.filter((g) => g.key === 'leave')) }
       : alerts.fewLeft.length
         ? { text: `${alerts.fewLeft.length} 位剩 ${FEW_CLASSES_LEFT} 堂以內`, note: '快要續約', act: () => open(`剩 ${FEW_CLASSES_LEFT} 堂以內`, groups.filter((g) => g.key === 'few')) }
-        : null;
+        : alerts.expiring?.length
+          ? { text: `${alerts.expiring.length} 位票券快到期`, note: `${EXPIRE_REMIND_DAYS} 天內到期，還剩 ${EXPIRE_REMIND_LEFT} 堂以上`, act: () => open('票券快到期', groups.filter((g) => g.key === 'expire')) }
+          : null;
   if (!pick) return h('section', { class: 'wk-now is-clear span-6' }, icon('check'), h('p', {}, '現在沒有要處理的事。'));
   return button([
     h('span', { class: 'wk-now-label' }, '現在要做'),
@@ -430,11 +464,14 @@ const HOW = [
   ['活躍', '這週有約的學生，上課或請假都算。同一位學生跟兩位老師，總計只算一次，每位老師各算一次。'],
   ['請假率', '請假堂數 ÷（上課＋請假堂數），這週還沒上的也算。颱風、國定假日是停課，不算請假。'],
   ['趨勢', '每週的活躍人數，最多 10 週，從 2026/11/2 那週開始。點線上的點看那一週。'],
-  ['快上完', '先看 Trainge 的剩幾堂（讀 Trainge 信以後才有）；Trainge 還沒有時，用 App 的第幾堂（各算各的學生用自己的），再扣掉日曆上已經上過、App 沒按「完成上課」的課（30 天內）。這期上完了是「待購課」，剩 1、2 堂另外列。單堂不列。'],
+  ['快上完', '先看 Trainge 的剩幾堂：買了幾堂，扣掉 Trainge 上已經上過的預約（取消、改時間的不算），每月匯出的購課報表會再對一次；Trainge 還沒有這位學生時，用 App 的第幾堂（各算各的學生用自己的），再扣掉日曆上已經上過、App 沒按「完成上課」的課（30 天內）。這期上完了是「待購課」，剩 1、2 堂另外列。單堂不列。'],
   ['上完了、App 沒記錄', '日曆上時間到了、沒寫請假，App 卻沒有這天完成的課。已經從剩幾堂扣掉；到學生總覽修正第幾堂就不會再出現。'],
   ['瞌睡、沉睡客戶回歸', `這週來上課，上一次來是 ${RETURN_DAYS} 天以前（日曆和 App 的課都算）。第一次來的不算。天數是暫定，等主管決定。`],
   ['已畢業', '這週老師在學生資料按「封存這位學生」的。'],
-  ['客戶流入、流出', '公式要等主管說明：現在只加總算得到的幾項；初次購課、已續約要讀 Trainge 的信，團隊內交接、轉介他人要等轉介功能，續報、流轉等主管說明，先寫「—」。'],
+  ['初次購課、已續約', '從 Trainge 的購課信：這位客人以前沒有買過任何課程是初次購課，買過是續約。2026/9 以前的舊課要先匯出 9、10、11 月的購課報表才分得準。Trainge 的客人對到學生卡：Trainge 上同一位老師、同一天同一時間的預約；對不到時看名字。'],
+  ['票券快到期', `Trainge 購課信寫的使用期限，${EXPIRE_REMIND_DAYS} 天內到期、還剩 ${EXPIRE_REMIND_LEFT} 堂以上。`],
+  ['購課金額', '這週 Trainge 購課信的付款金額加總（私人預約的課），只有管理者看得到。'],
+  ['客戶流入、流出', '公式要等主管說明：現在只加總算得到的幾項；團隊內交接、轉介他人要等轉介功能，續報、流轉等主管說明，先寫「—」。'],
   ['21 天沒來', '最後一堂在 21 到 90 天前；更早的當成已經沒有上了。只在這週出現。'],
   ['請假超過 1 個月', '最後一堂之後都是請假，第一次請假在 30 天以前。'],
   ['人力', '上午是 12 點前、下午 12 到 18 點、晚上 18 點後；請假不算。'],
@@ -445,9 +482,42 @@ function howSheet() {
   openSheet('怎麼算的', () => h('dl', { class: 'wk-how' }, ...HOW.flatMap(([term, text]) => [h('dt', {}, term), h('dd', {}, text)])));
 }
 
+/**
+ * What the Trainge mails add to the week shown (v67), or null before they are read: classes left per student, this
+ * week's purchases (a teacher's own students; an admin's 我的 only the students they can see), tickets running out, and
+ * for an admin looking at everyone the money bought this week and the week before.
+ */
+function ticketsFor({ data, admin, everyone, students, allStudents, monday, today }) {
+  const ledger = ledgerFor({ all: admin, sampleBookings: data.sample ? data.bookings : null, today });
+  if (!ledger.ready) return null;
+  const raw = ledger.raw;
+  const orders = raw.orders || [];
+  const slots = raw.slots || [];
+  const people = raw.people || {};
+  const accounts = traingeAccounts({ orders, slots, today, now: data.now });
+  const links = traingeLinks({ slots, people, bookings: data.bookings, students: allStudents, staff: team() });
+  const shown = new Set(students.map((s) => s.id));
+  const left = Object.fromEntries(Object.entries(traingeLeftByStudent(accounts, links, today)).filter(([id]) => shown.has(id)));
+  const week = (start) => traingePurchases({ orders, people, links, students: allStudents, from: start, to: addDays(start, 7) });
+  const buys = week(monday);
+  // A customer with no student card yet: a teacher's cloud read is already theirs; an admin's 我的 cannot tell.
+  const keep = (b) => everyone || (b.student ? shown.has(b.student.id) : !admin);
+  buys.first = buys.first.filter(keep);
+  buys.again = buys.again.filter(keep);
+  // Managers see the money on 全部老師; before there are colleagues the one person using the app is the manager.
+  const withMoney = raw.money && (everyone || !me());
+  return {
+    left, buys,
+    expiring: expiringTickets({ accounts, links, students, today }),
+    paid: withMoney ? buys.paid || 0 : null,
+    lastPaid: withMoney ? week(addDays(monday, -7)).paid || 0 : null,
+  };
+}
+
 /** Reads again now, as when 同步 is pressed. */
 export function refreshWeek() {
   reads.clear();
+  refreshLedger();
   fresh = true;
   if (me()?.role === 'admin') refreshTrainge();
   refreshView();
@@ -499,7 +569,9 @@ export function weekView() {
   const flows = weekFlows({ bookings, students: allStudents, sessions, monday, today, now: data.now });
   const mineIds = new Set(students.map((s) => s.id));
   flows.graduated = flows.graduated.filter((s) => mineIds.has(s.id));
-  const alerts = isThisWeek ? studentAlerts({ students, sessions: store.all('sessions'), bookings, today, now: data.now, staffId: everyone ? '' : myId, staff: team() }) : null;
+  const tickets = ticketsFor({ data, admin, everyone, students, allStudents, monday, today });
+  const alerts = isThisWeek ? studentAlerts({ students, sessions: store.all('sessions'), bookings, today, now: data.now, staffId: everyone ? '' : myId, staff: team(), traingeLeft: tickets?.left || null }) : null;
+  if (alerts) alerts.expiring = tickets?.expiring || [];
   // Trainge is about now: what will be charged in the coming days. A past week leaves it out.
   const trainge = everyone && isThisWeek && !data.sample ? traingeByTeacher() : null;
   const skippedMe = data.skipped.find((s) => s.id === myId);
@@ -514,7 +586,8 @@ export function weekView() {
     heroCard({ stats, trend, alerts, isThisWeek, everyone, thisMonday }),
     alerts && endingCard(alerts, 'span-6'),
     !everyone && alerts && alertsCard(alerts, 'span-6'),
-    ...flowCards(flows, 'span-3'),
+    ...flowCards(flows, 'span-3', tickets),
+    tickets && tickets.paid !== null && moneyCard(tickets, 'span-6'),
     everyone && teachersCard(stats, data, trainge, 'span-6', isThisWeek),
     leaveCard(stats, everyone ? 'span-3' : 'span-6'),
     everyone && staffingCard(stats, 'span-3'),

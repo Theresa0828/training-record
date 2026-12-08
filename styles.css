@@ -1752,6 +1752,12 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .wk-dash { width: 22px; height: 14px; border-radius: 999px; border: 1.5px dashed var(--line-strong); }
 .btn.wk-missed { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-height: 48px; padding-inline: 10px; font-weight: 500; }
 .wk-flow-total { font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+/* 購課金額 (v67): managers only. */
+.wk-money { display: grid; gap: 8px; }
+.wk-money-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.wk-money-n { font-size: 28px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wk-money-note { font-size: 16px; color: var(--muted); }
+.wk-money .muted.small { margin: 0; }
 .wk-flow-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .wk-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto 2.5em; align-items: center; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .wk-flow:last-child { border-bottom: 0; }
