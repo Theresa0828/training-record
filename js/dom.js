@@ -120,14 +120,14 @@ export function home() {
   paint('fade');
 }
 
-/** Jumps to one of the four main screens. */
+/** Jumps to one of the main screens. */
 export function tab(name) {
   history.length = 0;
   current = { name, params: {} };
   paint('fade');
 }
 
-const TABS = [['today', '今日', 'today'], ['students', '學生', 'people'], ['library', '動作庫', 'dumbbell'], ['settings', '設定', 'gear']];
+const TABS = [['today', '今日', 'today'], ['week', '本週', 'chart'], ['students', '學生', 'people'], ['library', '動作庫', 'dumbbell'], ['settings', '設定', 'gear']];
 
 export function tabBar(active) {
   return h('nav', { class: 'tabbar', 'aria-label': '主選單' }, TABS.map(([name, label, glyph]) => h('button', {

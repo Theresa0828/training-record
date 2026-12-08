@@ -484,7 +484,7 @@ export function isBpFlagged(sys, dia) {
 // session.after, each with blood pressure, heart rate, SpO2, how the student felt and a note. Nothing blocks the class.
 export const NO_COMPLAINT = '沒有不舒服';
 export const AFTER_FEELINGS = [NO_COMPLAINT, '頭暈', '喘', '胸悶', '頭痛', '噁心', '很累'];
-// What gets marked (士媞's answer): above 120/80, much higher than before class, SpO2 under 95%.
+// What gets marked (a colleague's answer): above 120/80, much higher than before class, SpO2 under 95%.
 // 「高很多」 is 20 systolic or 10 diastolic over the reading before class; to be confirmed by the user.
 export const AFTER_RULES = { sysRise: 20, diaRise: 10, spo2Low: 95 };
 
@@ -1932,7 +1932,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v64';
+export const APP_VERSION = 'v66';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3206,3 +3206,547 @@ export function deviceText(userAgent, touchPoints, width, height) {
   return [kind, browser, width && height ? `${width}×${height}` : ''].filter(Boolean).join('・');
 }
 
+
+/*
+ * Trainge 扣課對帳 (2026-12-08, v65). Each class goes on the teacher's own booking calendar first, then the teacher
+ * books it in Trainge, which puts it on the shared account's 「Trainge系統」 calendar and charges the student's ticket
+ * three days after the class. Two slips cost the student or the gym: leave on the calendar with the Trainge booking
+ * still there (charged anyway), and a class never booked in Trainge (never charged). The two calendars are laid side
+ * by side per teacher, day and start time; whatever has no partner is listed for the teacher and the admins.
+ */
+export const TRAINGE_CHARGE_DAYS = 3;
+// How far back the calendars are read: past the charge day, so a missed one is still listed for the admins a while.
+export const TRAINGE_BACK_DAYS = 7;
+// A class not yet booked in Trainge is only worth a reminder from the day before.
+export const TRAINGE_REMIND_DAYS = 1;
+
+/**
+ * A title on the 「Trainge系統」 calendar: 老師名一對一器械皮拉提斯（學生名）【私人預約】, 老師名一對二（甲、乙）,
+ * 昀潔一對一私人課程（學生名）; 【已取消】 in front when cancelled. A group class (3人-TRX包班（老師名）【團體課程】)
+ * or anything without 一對一／一對二 is not reconciled: { group: true }.
+ */
+export function parseTraingeTitle(title) {
+  let text = String(title || '').trim();
+  const cancelled = /^【已取消】/.test(text);
+  text = text.replace(/^【已取消】\s*/, '').replace(MARKS_AT_START, '');
+  const head = text.match(/^(.*?)一對([一二])/);
+  if (/【團體課程】/.test(text) || !head) return { group: true, cancelled, teacher: '', students: [] };
+  const teacher = traingeTeacherWord(head[1]);
+  const inside = text.slice(head[0].length).match(/[（(]([^（）()]+)[）)]/);
+  const parts = inside ? inside[1].split(/[、，,/／&＆+＋]/) : [];
+  const students = parts.map((part) => parseTitlePerson(part)?.student || '').filter(Boolean);
+  return { group: false, cancelled, teacher, pair: head[2] === '二', students, kind: text.includes('皮拉提斯') ? 'pilates' : 'strength' };
+}
+
+function traingeTeacherWord(text) {
+  return String(text || '').split(/[\s　]+/).map(cleanWord).filter(Boolean).join('');
+}
+
+/** The teacher word a Trainge title starts with ('' when it is no private class), shared with Code.gs's traingeToken_. */
+export function traingeTeacherOf(title) {
+  const parsed = parseTraingeTitle(title);
+  return parsed.group ? '' : parsed.teacher;
+}
+
+/**
+ * The names a colleague goes by in Trainge titles. The admin writes them in 同事名單; until then the full name and,
+ * for a three-character name, the given name (王小明 → 小明), the way colleagues are usually called.
+ */
+export function traingeNames(person) {
+  // Names the admin filled in come first; the colleague's own name (and a three-character name's given name) always
+  // count too, so filling one in never loses the bookings written the usual way (2026-12-08).
+  const set = (Array.isArray(person?.traingeNames) ? person.traingeNames : []).map(traingeTeacherWord).filter(Boolean);
+  const name = traingeTeacherWord(person?.name);
+  const chinese = /^\p{Script=Han}{3}$/u.test(name);
+  return [...new Set([...set, name, chinese ? name.slice(1) : ''].filter(Boolean))];
+}
+
+/** Names typed in one box (、 or commas between them), cleaned the same way; [] means "use the defaults". */
+export function parseTraingeNames(text) {
+  // A Trainge name is short; anything longer is a slip of the keyboard, and at most five names are kept.
+  return [...new Set(String(text || '').split(/[、，,/／\s　]+/).map(traingeTeacherWord).filter((w) => w && w.length <= 20))].slice(0, 5);
+}
+
+/** Which colleague a Trainge teacher word belongs to: their id, or '' when it is nobody's (or more than one's). */
+export function traingeTeacherId(word, staff) {
+  const target = traingeTeacherWord(word);
+  if (!target) return '';
+  const found = (staff || []).filter((person) => traingeNames(person).includes(target));
+  return found.length === 1 ? found[0].id : '';
+}
+
+/** Two ways of writing one student: equal once marks and honorifics are off, or one inside the other (林小姐 / 林). */
+export function sameTraingeName(a, b) {
+  const clean = (text) => traingeTeacherWord(text).replace(NAME_NOTES, '').replace(HONORIFICS, '');
+  const x = clean(a);
+  const y = clean(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const short = x.length <= y.length ? x : y;
+  const long = short === x ? y : x;
+  return short.length >= 2 && long.includes(short);
+}
+
+function dayGap(from, to) {
+  const [a, b] = [from, to].map((key) => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d); });
+  return Math.round((b - a) / DAY_MS);
+}
+
+/**
+ * The slips between the two calendars. `bookings` are the teachers' own bookings, one per student
+ * ({ teacherId, id, date, time, student, change }); `trainge` the Trainge events ({ teacherId, id, date, time,
+ * cancelled, group, students }); `today` and `now` ('HH:MM') place the classes. Within one teacher, day and time,
+ * students pair by name first and then in order, so a name written differently in the two systems still pairs.
+ * Kinds:
+ * - charge: on leave in the calendar, still booked in Trainge. daysLeft until Trainge charges; charged once past.
+ * - missing: a class with no Trainge booking. stage 'before' from the day before, 'after' once the class has begun.
+ * - extra: booked in Trainge, nothing in the calendar.
+ * - moved: the same student the same day, at another time or with another teacher (timeDiff, teacherDiff).
+ */
+export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00:00' }) {
+  const slot = (s) => `${s.teacherId}|${s.date}|${s.time}`;
+  const mine = bookings.filter((b) => b && b.student && b.date && b.time).map((b) => ({ ...b, pair: null }));
+  const seats = [];
+  for (const t of trainge) {
+    if (!t || t.cancelled || t.group || !t.date || !t.time) continue;
+    const names = t.students?.length ? t.students : [''];
+    names.forEach((student, index) => seats.push({ teacherId: t.teacherId || '', id: `${t.id}#${index}`, eventId: t.id, date: t.date, time: t.time, student, pair: null }));
+  }
+  const bySlot = new Map();
+  for (const seat of seats) {
+    if (!bySlot.has(slot(seat))) bySlot.set(slot(seat), []);
+    bySlot.get(slot(seat)).push(seat);
+  }
+  const link = (b, t) => { b.pair = t; t.pair = b; };
+  const slotsOfMine = new Map();
+  for (const b of mine) {
+    if (!slotsOfMine.has(slot(b))) slotsOfMine.set(slot(b), []);
+    slotsOfMine.get(slot(b)).push(b);
+  }
+  for (const [key, list] of slotsOfMine) {
+    const there = bySlot.get(key) || [];
+    for (const b of list) {
+      const t = there.find((s) => !s.pair && sameTraingeName(b.student, s.student));
+      if (t) link(b, t);
+    }
+    const restB = list.filter((b) => !b.pair);
+    const restT = there.filter((s) => !s.pair);
+    restB.forEach((b, i) => { if (restT[i]) link(b, restT[i]); });
+  }
+  // The same student booked in Trainge the same day at another time, or under another teacher.
+  for (const b of mine) {
+    if (b.pair) continue;
+    const t = seats.find((s) => !s.pair && s.date === b.date && sameTraingeName(b.student, s.student));
+    if (t) link(b, t);
+  }
+  const items = [];
+  const chargeItem = (b, t) => {
+    const daysLeft = dayGap(today, addDays(b.date, TRAINGE_CHARGE_DAYS));
+    items.push({ kind: 'charge', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time, change: b.change,
+      traingeTime: t.time, traingeTeacherId: t.teacherId, daysLeft, charged: daysLeft < 0, key: `charge|${b.id}` });
+  };
+  for (const b of mine) {
+    const t = b.pair;
+    if (t && b.change) { chargeItem(b, t); continue; }
+    if (t) {
+      const timeDiff = t.time !== b.time;
+      const teacherDiff = t.teacherId !== b.teacherId;
+      if (timeDiff || teacherDiff) {
+        items.push({ kind: 'moved', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time,
+          traingeTime: t.time, traingeTeacherId: t.teacherId, timeDiff, teacherDiff, key: `moved|${b.id}` });
+      }
+      continue;
+    }
+    if (b.change) continue;
+    const begun = b.date < today || (b.date === today && b.time <= now);
+    if (!begun && dayGap(today, b.date) > TRAINGE_REMIND_DAYS) continue;
+    items.push({ kind: 'missing', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time,
+      stage: begun ? 'after' : 'before', key: `missing|${b.id}` });
+  }
+  for (const t of seats) {
+    if (t.pair) continue;
+    const begun = t.date < today || (t.date === today && t.time <= now);
+    items.push({ kind: 'extra', teacherId: t.teacherId, student: t.student, date: t.date, time: t.time, begun,
+      daysLeft: dayGap(today, addDays(t.date, TRAINGE_CHARGE_DAYS)), key: `extra|${t.id}` });
+  }
+  return items.sort(compareTraingeItems);
+}
+
+// Most urgent first: what Trainge will charge soonest, then classes over without a booking, then the rest by day.
+const TRAINGE_ORDER = { charge: 0, extra: 1, missing: 2, moved: 3 };
+function traingeRank(item) {
+  // Red only within the last three days before the charge (2026-12-08 user), and those lead.
+  if (item.kind === 'charge') return item.charged ? 4 : item.daysLeft <= TRAINGE_CHARGE_DAYS ? 0 : 3;
+  if (item.kind === 'missing') return item.stage === 'after' ? 1 : 3;
+  if (item.kind === 'extra') return item.begun || item.daysLeft <= TRAINGE_CHARGE_DAYS ? 2 : 3;
+  return 3;
+}
+function compareTraingeItems(a, b) {
+  return traingeRank(a) - traingeRank(b) || (a.date + a.time).localeCompare(b.date + b.time)
+    || TRAINGE_ORDER[a.kind] - TRAINGE_ORDER[b.kind] || a.key.localeCompare(b.key);
+}
+
+/** What a teacher or admin sees for one slip: { tag, todo, urgent }. `nameOf` gives a colleague's name by id. */
+export function traingeItemText(item, nameOf = () => '') {
+  // tag: the short label on the row. group and todo: one line per kind under the list, saying what to do (2026-12-08:
+  // the user found a to-do line under every row too much; the card is a notice, today's classes are the point).
+  if (item.kind === 'charge') {
+    if (item.charged) return { tag: '可能已經被扣課', group: '可能已經被扣課', todo: '到 Trainge 查這堂有沒有被扣。', urgent: true };
+    const tag = item.daysLeft === 0 ? '今天會被扣課' : `還剩 ${item.daysLeft} 天會被扣課`;
+    // Red (and counted as 要先處理) only when three days or fewer are left (2026-12-08 user).
+    return { tag, group: '請假會被扣課', todo: '到 Trainge 取消預約。', urgent: item.daysLeft <= TRAINGE_CHARGE_DAYS };
+  }
+  if (item.kind === 'missing') {
+    return item.stage === 'after'
+      ? { tag: '上完了，Trainge 沒有預約', group: '上完了，Trainge 沒有預約', todo: '到 Trainge 補預約，才扣得到課。', urgent: true }
+      : { tag: '還沒在 Trainge 預約', group: '還沒在 Trainge 預約', todo: '課前到 Trainge 幫學生預約。', urgent: false };
+  }
+  if (item.kind === 'extra') {
+    return { tag: 'Trainge 有、日曆沒有', group: 'Trainge 有、日曆沒有', todo: '要上就寫進日曆，不上就到 Trainge 取消。', urgent: item.begun || item.daysLeft <= TRAINGE_CHARGE_DAYS };
+  }
+  const teacher = nameOf(item.traingeTeacherId) || '別的老師';
+  const tag = item.timeDiff && item.teacherDiff ? `時間和老師都不一樣（Trainge ${item.traingeTime}・${teacher}）`
+    : item.timeDiff ? `時間不一樣（Trainge ${item.traingeTime}）` : `老師不一樣（Trainge 寫${teacher}）`;
+  return { tag, group: '時間或老師不一樣', todo: '到 Trainge 改成和日曆一樣。', urgent: false };
+}
+
+/** Raw events from the cloud as bookings for reconciling: own calendars only, readable students, with the teacher. */
+export function traingeBookings(events, people) {
+  const nameOf = new Map((people || []).map((p) => [p.id, p.name]));
+  return (events || []).filter((e) => e.calendarKind && e.calendarKind !== 'shared').flatMap((e) =>
+    bookingsFromEvent(e, nameOf.get(e.teacherId) || '').filter((b) => b.student && !b.unreadable)
+      .map((b) => ({ ...b, teacherId: e.teacherId || '' })));
+}
+
+/**
+ * Raw 「Trainge系統」 events as Trainge bookings. Each gets the colleague its teacher word belongs to; `fixed` gives a
+ * teacher id for every event (one teacher's own check, where the cloud already kept only theirs). Words that belong
+ * to no colleague are returned apart, so the admin can add them in 同事名單.
+ */
+export function traingeEvents(events, staff, fixed = null) {
+  const unknown = new Set();
+  const list = [];
+  for (const e of events || []) {
+    const parsed = parseTraingeTitle(e.title);
+    if (parsed.group) continue;
+    const teacherId = fixed !== null ? fixed : traingeTeacherId(parsed.teacher, staff);
+    if (fixed === null && !teacherId && parsed.teacher) unknown.add(parsed.teacher);
+    list.push({ id: e.id, date: e.date, time: e.time, cancelled: parsed.cancelled, group: false, students: parsed.students, teacherId });
+  }
+  return { list: list.filter((t) => fixed !== null || t.teacherId), unknown: [...unknown].sort() };
+}
+
+/**
+ * Teachers with classes in the window but not one Trainge event under their name: their Trainge name is most likely
+ * not known yet, so their slips would all be false. They are listed apart instead of flooding the list.
+ */
+/**
+ * Teachers left out of the check: no booking calendar chosen yet ('none'), or one of theirs could not be read
+ * ('unreadable'). Their Trainge bookings would all look like 「Trainge 有、日曆沒有」, so they wait instead.
+ */
+export function traingeSkipped(people, unreadable) {
+  const broken = new Set(unreadable || []);
+  return (people || []).flatMap((p) => {
+    if (broken.has(p.id)) return [{ id: p.id, why: 'unreadable' }];
+    return p.calendars ? [] : [{ id: p.id, why: 'none' }];
+  });
+}
+
+export function traingeUnmatchedTeachers(bookings, trainge) {
+  const seen = new Set((trainge || []).map((t) => t.teacherId).filter(Boolean));
+  return [...new Set((bookings || []).map((b) => b.teacherId).filter((id) => !seen.has(id)))];
+}
+
+/*
+ * 本週統計 (2026-12-08, v66, 課程儀表板第二段). A week is Monday to Sunday (第十輪). The teachers' own booking calendars are
+ * the truth for who came (第十二輪: 有沒有來上課以老師日曆為準): a booking that has begun is a class held, one marked (病假)
+ * is leave. 颱風 and 國定假日 are listed apart and left out of the leave rate. Counted from November 2026.
+ */
+export const STATS_START = '2026-11-02';
+// Read this far back before the week shown: nine weeks, for the ten-week trend, 21 天沒來 and 請假超過 1 個月.
+export const STATS_BACK_DAYS = 63;
+export const TREND_WEEKS = 10;
+// Back after this many days away counts as 瞌睡、沉睡客戶回歸 (暫定 until the boss answers ④).
+export const RETURN_DAYS = 30;
+// The calendars are read this far ahead elsewhere too (Code.gs CALENDAR_DAYS_AHEAD): the next booking of a student.
+const STATS_AHEAD_DAYS = 14;
+export const LONG_LEAVE_DAYS = 30;
+// How far back a class held by the calendar but never finished in the app is still listed (2026-12-08).
+export const RECORD_LOOKBACK_DAYS = 30;
+export const FEW_CLASSES_LEFT = 2;
+// A student last seen longer ago than this has stopped, not paused: they drop off 21 天沒來.
+const ABSENT_LIMIT_DAYS = 90;
+export const LEAVE_KINDS = ['病假', '事假', '出遊', '老師休假', '其他'];
+const CLOSED_WORDS = /颱風|國定|天災|停課|休館|地震|停電/;
+
+function weekdayOf(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+
+/**
+ * How a week is counted (2026-12-08 使用者): 週一～週日, or 上週三～本週二 as on the company's weekly sheet.
+ * `day` is the first day of the week (0 = Sunday).
+ */
+export const WEEK_STARTS = { mon: { day: 1, label: '週一～週日' }, wed: { day: 3, label: '上週三～本週二' } };
+
+/** The first day of the week a day is in: its Monday, or with 'wed' the Wednesday on or before it. */
+export function weekStartOf(key, start = 'mon') {
+  const first = (WEEK_STARTS[start] || WEEK_STARTS.mon).day;
+  return addDays(key, -((weekdayOf(key) - first + 7) % 7));
+}
+
+/** The Monday of the week a day is in. */
+export function mondayOf(key) {
+  return weekStartOf(key, 'mon');
+}
+
+/** The first week shown: the one 2026/11/2 is in. */
+export function statsStart(start = 'mon') {
+  return weekStartOf(STATS_START, start);
+}
+
+const WEEKDAY_NAMES = '日一二三四五六';
+/** 週一, 週三… for a day. */
+export function weekdayName(key) {
+  return `週${WEEKDAY_NAMES[weekdayOf(key)]}`;
+}
+
+/** 2026-12-07 → 12/7. */
+export function shortDate(key) {
+  return key.slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/');
+}
+
+/** 12/7（週一）～12/13（週日）, or 12/3（週三）～12/9（週二）. */
+export function weekLabel(first) {
+  const last = addDays(first, 6);
+  return `${shortDate(first)}（${weekdayName(first)}）～${shortDate(last)}（${weekdayName(last)}）`;
+}
+
+/** What to read from the calendars for a week: nine weeks before it, and this week's coming bookings too. */
+export function weekRead(monday, today) {
+  const from = addDays(monday, -STATS_BACK_DAYS);
+  const end = addDays(monday, 7);
+  const ahead = addDays(today, STATS_AHEAD_DAYS + 1);
+  // The week today is in, whichever day it starts on.
+  const until = today >= monday && today < end && ahead > end ? ahead : end;
+  return { from, days: dayGap(from, until) };
+}
+
+/** The group a leave reason is counted in: 病假, 事假, 出遊, 老師休假, 其他, or 'closed' (颱風, 國定假日: not leave). */
+export function leaveKind(reason) {
+  const text = String(reason || '');
+  if (CLOSED_WORDS.test(text)) return 'closed';
+  const known = leaveReason(text);
+  return LEAVE_KINDS.includes(known) ? known : '其他';
+}
+
+function slotOf(time) {
+  const hour = Number(String(time || '').slice(0, 2));
+  return hour < 12 ? 0 : hour < 18 ? 1 : 2;
+}
+export const DAY_SLOTS = ['上午', '下午', '晚上'];
+
+/** The key a booking counts under: its student card when one matches, otherwise the name as written. */
+function bookingKeys(bookings, students) {
+  const cache = new Map();
+  return (bookings || []).map((b) => {
+    const tag = `${b.student}|${b.birthday || ''}`;
+    if (!cache.has(tag)) cache.set(tag, studentForEvent(students || [], b)?.id || `名:${b.student}`);
+    return cache.get(tag);
+  });
+}
+
+function begun(b, today, now) {
+  return b.date < today || (b.date === today && String(b.time || '') <= now);
+}
+
+function tally(list, today, now) {
+  const people = new Set();
+  const classes = new Set();
+  const later = new Set();
+  const leavePeople = new Set();
+  const kinds = Object.fromEntries(LEAVE_KINDS.map((k) => [k, 0]));
+  const closed = new Map();
+  let attend = 0;
+  let leave = 0;
+  for (const { b, key } of list) {
+    people.add(key);
+    if (b.change) {
+      const kind = leaveKind(b.change);
+      if (kind === 'closed') { closed.set(b.change, (closed.get(b.change) || 0) + 1); continue; }
+      kinds[kind] += 1;
+      leave += 1;
+      leavePeople.add(key);
+      continue;
+    }
+    attend += 1;
+    const id = `${b.teacherId || ''}|${b.group || b.id}`;
+    (begun(b, today, now) ? classes : later).add(id);
+  }
+  for (const id of classes) later.delete(id);
+  return {
+    students: people.size, classes: classes.size, later: later.size,
+    leave, leavePeople: leavePeople.size, leaveRate: attend + leave ? Math.round((leave / (attend + leave)) * 100) : 0,
+    leaveKinds: kinds, closed: [...closed.entries()].map(([reason, count]) => ({ reason, count })),
+  };
+}
+
+/**
+ * The numbers for one week. `bookings` are the teachers' own bookings as traingeBookings gives them (teacherId,
+ * student, date, time, kind, change). 活躍 is everyone booked that week, at class or on leave (第十輪). A student with two
+ * teachers counts once in the total and once for each teacher. A 一對二 is one class. The leave rate counts bookings:
+ * leave ÷ (classes booked + leave), 颱風 and 國定假日 left out.
+ */
+export function weekStats({ bookings, students, monday, today, now = '23:59' }) {
+  const end = addDays(monday, 7);
+  const keys = bookingKeys(bookings, students);
+  const week = (bookings || []).map((b, i) => ({ b, key: keys[i] })).filter(({ b }) => b.date >= monday && b.date < end);
+  const total = tally(week, today, now);
+  const byTeacher = new Map();
+  for (const entry of week) {
+    const id = entry.b.teacherId || '';
+    if (!byTeacher.has(id)) byTeacher.set(id, []);
+    byTeacher.get(id).push(entry);
+  }
+  const teachers = [...byTeacher.entries()].map(([id, list]) => ({ id, ...tally(list, today, now) }))
+    .sort((a, b) => b.students - a.students || b.classes + b.later - (a.classes + a.later));
+  // 人力: classes by kind and by time of day, held or still to come; each class once.
+  const seen = new Set();
+  const byKind = { strength: 0, pilates: 0 };
+  const slots = DAY_SLOTS.map(() => [0, 0, 0, 0, 0, 0, 0]);
+  for (const { b } of week) {
+    if (b.change) continue;
+    const id = `${b.teacherId || ''}|${b.group || b.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    byKind[b.kind === 'pilates' ? 'pilates' : 'strength'] += 1;
+    slots[slotOf(b.time)][dayGap(monday, b.date)] += 1;
+  }
+  return { monday, sunday: addDays(monday, 6), ...total, teachers, byKind, slots };
+}
+
+/**
+ * Who needs a word now (the teacher's own students, or everyone for an admin):
+ * - fewLeft: 剩 2 堂以內 of their term (2026-12-08 使用者：老師沒確實記錄時也要算得出來). Trainge's own count comes first
+ *   (traingeLeft, from segment 3's mails: what Trainge will actually charge). Without it, the app's count (the
+ *   teacher's when counted separately) less the classes the calendar shows held after the last one finished in the app.
+ *   When both are known and differ, `differs` says so: someone forgot to record, or Trainge charged wrongly. 單堂 aside.
+ * - unrecorded: classes the calendar shows held in the last 30 days that were never finished in the app.
+ * - longLeave: on leave longer than a month: every booking since the first leave after the last class was leave.
+ * - absent: 21 天沒來 (STATUS_RULES.absentDays) and seen within the last 90 days, not on long leave.
+ * A class is one the calendar shows begun without leave, or one finished in the app.
+ */
+export function studentAlerts({ students, sessions, bookings, today, now = '23:59', staffId = '', staff = [], traingeLeft = null }) {
+  const keys = bookingKeys(bookings, students);
+  const byStudent = new Map();
+  (bookings || []).forEach((b, i) => {
+    if (!byStudent.has(keys[i])) byStudent.set(keys[i], []);
+    byStudent.get(keys[i]).push(b);
+  });
+  const fewLeft = [];
+  const longLeave = [];
+  const absent = [];
+  const unrecorded = [];
+  for (const student of students || []) {
+    if (student.deleted || student.archived) continue;
+    const history = doneSessions(sessions || [], student.id);
+    const own = byStudent.get(student.id) || [];
+    const attended = [...history.map((s) => s.date), ...own.filter((b) => !b.change && begun(b, today, now)).map((b) => b.date)];
+    const last = attended.sort().at(-1) || '';
+    const next = own.filter((b) => !b.change && !begun(b, today, now)).map((b) => b.date).sort()[0] || '';
+    const leaves = own.filter((b) => b.change && leaveKind(b.change) !== 'closed' && b.date > last && b.date <= today)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (leaves.length && dayGap(leaves[0].date, today) >= LONG_LEAVE_DAYS) {
+      longLeave.push({ student, since: leaves[0].date, days: dayGap(leaves[0].date, today), reason: leaves.at(-1).change, next });
+    } else if (last && dayGap(last, today) >= STATUS_RULES.absentDays && dayGap(last, today) <= ABSENT_LIMIT_DAYS) {
+      absent.push({ student, last, days: dayGap(last, today), next });
+    }
+    // Held by the calendar after the last class finished in the app (a day with a finished class is recorded).
+    const recordedDays = new Set(history.map((s) => s.date));
+    const lastRecorded = history[0]?.date || '';
+    const missed = [...new Map(own.filter((b) => !b.change && begun(b, today, now) && b.date >= lastRecorded && !recordedDays.has(b.date)
+      && dayGap(b.date, today) <= RECORD_LOOKBACK_DAYS).map((b) => [`${b.date}|${b.group || b.id}`, b.date])).values()].sort();
+    if (missed.length) unrecorded.push({ student, count: missed.length, since: missed[0] });
+    const fromTrainge = traingeLeft?.[student.id];
+    let estimate = null;
+    const counted = countedClasses(history, student, staffId, staff);
+    if (counted.length && dayGap(history[0].date, today) <= ABSENT_LIMIT_DAYS) {
+      const count = classCountFor(history, student, staffId, staff);
+      if (count.size > 1) {
+        // The next class is number 1 because the last term just ended: nothing left until they buy again.
+        const ended = count.newTerm || (count.no === 1 && !termFor(student, staffId, staff).classStart?.no);
+        const appLeft = ended ? 0 : count.size - count.no + 1;
+        estimate = { left: Math.max(0, appLeft - missed.length), size: count.size, appLeft };
+      }
+    }
+    if (fromTrainge && fromTrainge.size !== 1) {
+      const left = Math.max(0, fromTrainge.left);
+      const differs = estimate && estimate.left !== left ? estimate.left : null;
+      if (left <= FEW_CLASSES_LEFT) fewLeft.push({ student, left, size: fromTrainge.size || estimate?.size || 0, next, source: 'trainge', unrecorded: missed.length, differs });
+    } else if (estimate && estimate.left <= FEW_CLASSES_LEFT) {
+      // 'calendar' only when the classes not recorded changed the number.
+      fewLeft.push({ student, left: estimate.left, size: estimate.size, next, source: estimate.left < estimate.appLeft ? 'calendar' : 'app', unrecorded: missed.length, differs: null });
+    }
+  }
+  const byName = (a, b) => a.student.name.localeCompare(b.student.name, 'zh-Hant');
+  return {
+    fewLeft: fewLeft.sort((a, b) => a.left - b.left || byName(a, b)),
+    longLeave: longLeave.sort((a, b) => b.days - a.days || byName(a, b)),
+    absent: absent.sort((a, b) => b.days - a.days || byName(a, b)),
+    unrecorded: unrecorded.sort((a, b) => b.count - a.count || byName(a, b)),
+  };
+}
+
+/**
+ * The active students of the last weeks up to the one shown (2026-12-08, from the 試用版): one point per week, never
+ * before STATS_START. The read covers nine weeks before the week shown, so every point is a whole week.
+ */
+export function weekTrend({ bookings, students, monday, today, now = '23:59', weeks = TREND_WEEKS }) {
+  const points = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const start = addDays(monday, -7 * i);
+    // Weeks over before 2026/11/2 are left out; the week it falls in is the first.
+    if (addDays(start, 6) < STATS_START) continue;
+    const stats = weekStats({ bookings, students, monday: start, today, now });
+    points.push({ monday: start, students: stats.students, classes: stats.classes + stats.later, leave: stats.leave });
+  }
+  return points;
+}
+
+/**
+ * 客戶流入、流出 that the calendars and the app can already tell (2026-12-08). The rest waits for the Trainge mails
+ * (初次購課, 已續約) or for 轉介 (團隊內交接, 轉介他人); 續報、流轉 waits for the boss.
+ * - returned: came this week after RETURN_DAYS or more away (calendar classes and finished classes in the app).
+ *   A student never seen before is not a return.
+ * - graduated: archived this week (老師在學生資料按「封存這位學生」).
+ */
+export function weekFlows({ bookings, students, sessions, monday, today, now = '23:59' }) {
+  const end = addDays(monday, 7);
+  const keys = bookingKeys(bookings, students);
+  const came = new Map();
+  (bookings || []).forEach((b, i) => {
+    if (b.change || !begun(b, today, now)) return;
+    if (!came.has(keys[i])) came.set(keys[i], { name: b.student, dates: [] });
+    came.get(keys[i]).dates.push(b.date);
+  });
+  for (const s of sessions || []) {
+    if (s.status !== 'done' || s.deleted || !s.date) continue;
+    if (!came.has(s.studentId)) came.set(s.studentId, { name: '', dates: [] });
+    came.get(s.studentId).dates.push(s.date);
+  }
+  const byId = new Map((students || []).map((s) => [s.id, s]));
+  const returned = [];
+  for (const [key, entry] of came) {
+    const dates = [...new Set(entry.dates)].sort();
+    const first = dates.find((d) => d >= monday && d < end);
+    if (!first) continue;
+    const before = dates.filter((d) => d < first).at(-1);
+    if (!before || dayGap(before, first) < RETURN_DAYS) continue;
+    const student = byId.get(key);
+    if (student?.deleted) continue;
+    returned.push({ student: student || null, name: student?.name || entry.name, days: dayGap(before, first) });
+  }
+  const graduated = (students || []).filter((s) => !s.deleted && s.archived && s.archivedAt >= monday && s.archivedAt < end);
+  return { returned: returned.sort((a, b) => b.days - a.days), graduated };
+}

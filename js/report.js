@@ -178,7 +178,7 @@ function exercisesCard(rows) {
 }
 
 /**
- * 運動前後的血壓 (2026-12-06, 士媞's answer: the student's report shows it): the numbers only, in plain ink, under
+ * 運動前後的血壓 (2026-12-06, a colleague's answer: the student's report shows it): the numbers only, in plain ink, under
  * 身體的感覺. Nothing is marked here; the teacher explains a high reading in person.
  */
 function bpLine(session) {

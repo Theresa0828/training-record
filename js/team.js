@@ -9,6 +9,7 @@ import {
   STAFF_ROLES, makeLoginCode, hashLoginCode, staffList, multiUserOn, signedInStaff, needsLogin, checkLoginCode, canDisableStaff,
   canEditStaff, normalizeLoginCode, decodePairing, invitationCode, newId, assignmentId, teachersOf, visibleStudents, classTeacherId,
   canDeleteStudent, isRestorable, SEEN_GAP_MS, ownsClass, planIdFor, deviceSummary, leftText, mayEditExercise, PERSONAL_OPTION_TYPES, optionOwner,
+  traingeNames, parseTraingeNames,
 } from './core.js';
 import { currentLogin, saveLogin, updateLogin, forgetLogin, loginRequiredReason } from './identity.js';
 import { call, connection, isConnected, bookingsBelongTo, syncNow, syncSoon, countWaiting, onWaitingChange } from './sync.js';
@@ -440,7 +441,7 @@ function teamSheet() {
       refreshView();
     };
     const restore = (id, before) => {
-      store.save('options', { ...store.get('options', id), name: before.name, role: before.role });
+      store.save('options', { ...store.get('options', id), name: before.name, role: before.role, traingeNames: before.traingeNames || [] });
       draw();
       refreshView();
     };
@@ -448,15 +449,18 @@ function teamSheet() {
     function editRow(person, self) {
       const isSelf = person.id === self?.id;
       const input = h('input', { class: 'input', value: person.name, maxlength: 20, 'aria-label': '姓名' });
+      // The names this colleague goes by in Trainge titles (2026-12-08, v65): 扣課對帳 finds their bookings by them.
+      const traingeBox = h('input', { class: 'input', value: (person.traingeNames || []).join('、'), maxlength: 60,
+        placeholder: traingeNames({ name: person.name }).join('、'), 'aria-label': 'Trainge 上的名字' });
       const chooser = isSelf ? null : roleChooser(person.role);
       const note = h('p', { class: 'muted small', role: 'status' }, isSelf ? `你是${roleLabel(person.role)}。自己的身分要請另一位管理者改。` : '');
       const save = () => {
-        const next = { name: input.value.trim(), role: chooser ? chooser.value() : person.role };
+        const next = { name: input.value.trim(), role: chooser ? chooser.value() : person.role, traingeNames: parseTraingeNames(traingeBox.value) };
         const check = canEditStaff(team(), person, self, next);
         if (!check.ok) { note.textContent = check.reason; input.focus(); return; }
         const before = store.get('options', person.id);
         editingId = null;
-        if (before.name !== next.name || before.role !== next.role) {
+        if (before.name !== next.name || before.role !== next.role || (before.traingeNames || []).join('、') !== next.traingeNames.join('、')) {
           store.save('options', { ...before, ...next });
           // Redrawn first: redrawing the screen clears an undo toast shown before it.
           refreshView();
@@ -466,7 +470,10 @@ function teamSheet() {
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
       return h('div', { class: 'staff-row is-editing' },
-        h('div', { class: 'staff-edit' }, input, chooser?.el, note),
+        h('div', { class: 'staff-edit' }, input, chooser?.el,
+          h('label', { class: 'staff-trainge' }, h('span', { class: 'pf-label' }, 'Trainge 上的名字'), traingeBox,
+            h('small', { class: 'muted' }, `扣課對帳用。${traingeNames({ name: person.name }).join('、')}一定會對；Trainge 上寫別的名字時填這裡，好幾個用「、」分開。`)),
+          note),
         h('span', { class: 'staff-actions' },
           button('取消', () => { editingId = null; draw(); }, ''),
           button('儲存', save, 'primary')));
@@ -492,7 +499,8 @@ function teamSheet() {
             h('span', { class: 'staff-name' }, person.name, person.id === self?.id ? h('small', { class: 'muted' }, '（你）') : null),
             h('span', { class: 'staff-meta' },
               h('span', { class: `chip${person.role === 'admin' ? ' chip-admin' : ''}` }, roleLabel(person.role)),
-              person.disabled && h('span', { class: 'chip' }, '已停用')),
+              person.disabled && h('span', { class: 'chip' }, '已停用'),
+              h('small', { class: 'muted' }, `Trainge：${traingeNames(person).join('、')}`)),
             syncLine(person)),
           h('span', { class: 'staff-actions' },
             button('修改', () => { editingId = person.id; draw(); list.querySelector('.is-editing input')?.focus(); }, 'ghost'),

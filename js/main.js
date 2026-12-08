@@ -11,6 +11,7 @@ import { libraryView } from './library.js';
 import { settingsView, paletteId } from './settings.js';
 import { studentsView } from './students.js';
 import { reportView } from './report.js';
+import { weekView } from './week.js';
 import { loginView, loginNeeded, canSee, notYoursView, deletedView, noteSeen, mayChange, mine, onSignedIn, me, team } from './team.js';
 
 // A button that fails must say so. Silence looks like the tap never landed.
@@ -64,6 +65,7 @@ async function boot() {
   });
   registerView('login', guarded(() => todayView()));
   registerView('today', guarded(todayView));
+  registerView('week', guarded(weekView));
   registerView('record', guarded((params) => {
     noteSeen(params?.studentId);
     return recordView(params);
