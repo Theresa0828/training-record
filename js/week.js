@@ -16,7 +16,7 @@ import {
   dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, traingeBookings,
   traingeSkipped, traingeNames, weekTrend, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
   STATUS_RULES, RETURN_DAYS, traingeAccounts, traingeLinks, traingeLeftByStudent, traingePurchases, expiringTickets,
-  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT,
+  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares,
 } from './core.js';
 
 const FRESH_MS = 10 * 60 * 1000;
@@ -309,18 +309,50 @@ function moneyCard(tickets, cls) {
     h('p', { class: 'muted small' }, '只有管理者看得到。'));
 }
 
-/** Leave by reason, one bar in parts; 颱風 and 國定假日 below it, not counted. */
+/**
+ * Leave by reason as a pie (2026-12-09 使用者: 改成圓餅圖，清楚列出 % 和堂數): a ring with the leave classes in the
+ * middle, and beside it every reason with its share and its classes in words, not by color alone.
+ * 颱風 and 國定假日 below it, not counted. The ring sweeps round once when the week first shows (動態收藏 #304).
+ */
 function leaveCard(stats, cls) {
   const parts = LEAVE_KINDS.map((kind, i) => ({ kind, n: stats.leaveKinds[kind], i })).filter((p) => p.n);
+  const total = parts.reduce((sum, p) => sum + p.n, 0);
+  const shares = percentShares(parts.map((p) => p.n));
+  parts.forEach((p, k) => { p.pct = shares[k]; });
   return h('section', { class: `card wk-leave ${cls}` },
     h('h2', { class: 'card-title' }, '請假原因'),
     !parts.length && h('p', { class: 'muted' }, '這週沒有人請假。'),
-    parts.length > 0 && h('div', { class: 'wk-bar', role: 'img', 'aria-label': parts.map((p) => `${p.kind} ${p.n} 堂`).join('、') },
-      ...parts.map((p) => sized(h('span', { class: `wk-seg wk-c${p.i}` }), 'flex-grow', p.n))),
-    parts.length > 0 && h('ul', { class: 'wk-legend' }, ...parts.map((p) => h('li', {},
-      h('span', { class: `wk-dot wk-c${p.i}` }), h('span', {}, p.kind), h('b', {}, `${p.n} 堂`)))),
+    parts.length > 0 && h('div', { class: 'wk-pie' },
+      leavePie(parts, total),
+      h('ul', { class: 'wk-pie-legend' }, ...parts.map((p) => h('li', {},
+        h('span', { class: `wk-dot wk-c${p.i}` }), h('span', { class: 'wk-pie-kind' }, p.kind),
+        h('b', { class: 'wk-pie-pct' }, pct(p.pct)), h('span', { class: 'wk-pie-n' }, `${p.n} 堂`))))),
     stats.closed.length > 0 && h('p', { class: 'muted small' },
       `${stats.closed.map((c) => `${c.reason} ${c.count} 堂`).join('、')}：停課，不算請假。`));
+}
+
+function leavePie(parts, total) {
+  const C = 60;
+  const R = 42;
+  // A thin gap between slices so two neighbouring colors never run together; none when there is only one.
+  const gap = parts.length > 1 ? 1.2 : 0;
+  let at = 0;
+  const slices = parts.map((p) => {
+    const size = (p.n * 100) / total;
+    const slice = svg('circle', { class: `wk-pie-slice wk-s${p.i}`, cx: C, cy: C, r: R, pathLength: 100,
+      'stroke-dasharray': `${Math.max(0.5, size - gap)} ${100 - Math.max(0.5, size - gap)}`, 'stroke-dashoffset': -at,
+      transform: `rotate(-90 ${C} ${C})` });
+    at += size;
+    return slice;
+  });
+  const sweep = svg('mask', { id: 'wk-pie-mask' },
+    svg('circle', { class: 'wk-pie-sweep', cx: C, cy: C, r: R, pathLength: 1, transform: `rotate(-90 ${C} ${C})` }));
+  return svg('svg', { class: 'wk-pie-chart', viewBox: '0 0 120 120', role: 'img',
+    'aria-label': `請假 ${total} 堂：${parts.map((p) => `${p.kind} ${pct(p.pct)}，${p.n} 堂`).join('；')}` },
+  sweep,
+  svg('g', { mask: 'url(#wk-pie-mask)' }, ...slices),
+  svg('text', { class: 'wk-pie-total', x: C, y: C + 2 }, String(total)),
+  svg('text', { class: 'wk-pie-unit', x: C, y: C + 20 }, '堂請假'));
 }
 
 function studentRow(student, main, sub) {

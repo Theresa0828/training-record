@@ -1932,7 +1932,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v67';
+export const APP_VERSION = 'v68';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3477,6 +3477,24 @@ export const FEW_CLASSES_LEFT = 2;
 // A student last seen longer ago than this has stopped, not paused: they drop off 21 天沒來.
 const ABSENT_LIMIT_DAYS = 90;
 export const LEAVE_KINDS = ['病假', '事假', '出遊', '老師休假', '其他'];
+
+/**
+ * Whole percentages of a list of counts that add up to exactly 100 (largest remainder), so a pie's labels never
+ * read 33% + 33% + 33% (2026-12-09 使用者: 請假原因改成圓餅圖, 清楚列出 % 和堂數). Empty or all-zero gives zeros.
+ */
+export function percentShares(counts) {
+  const total = counts.reduce((sum, n) => sum + Math.max(0, n || 0), 0);
+  if (!total) return counts.map(() => 0);
+  const raw = counts.map((n) => (Math.max(0, n || 0) * 100) / total);
+  const out = raw.map(Math.floor);
+  let left = 100 - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => ({ i, rest: r - Math.floor(r) })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    if (raw[i] > 0) { out[i] += 1; left -= 1; }
+  }
+  return out;
+}
 const CLOSED_WORDS = /颱風|國定|天災|停課|休館|地震|停電/;
 
 function weekdayOf(key) {

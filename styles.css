@@ -1772,6 +1772,7 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
    the numbers are on screen from the start. */
 .wk-entering .wk-in { animation: wk-rise .42s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--i, 0) * 55ms); }
 .wk-entering .wk-seg { transform-origin: left center; animation: wk-grow .7s cubic-bezier(.2, .8, .3, 1) .15s backwards; }
+.wk-entering .wk-pie-sweep { stroke-dasharray: 1; animation: wk-draw .9s cubic-bezier(.4, 0, .2, 1) .15s backwards; }
 .wk-entering .wk-grid td { animation: fade-in .5s ease-out .2s backwards; }
 .wk-entering .wk-spark-line { stroke-dasharray: 1; animation: wk-draw .9s cubic-bezier(.4, 0, .2, 1) .2s backwards; }
 .wk-entering .wk-spark-area { animation: fade-in .6s ease-out .6s backwards; }
@@ -1785,14 +1786,24 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .wk-value b { font-size: 44px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .wk-value small { font-size: 16px; font-weight: 500; color: var(--muted); }
 .wk-note { font-size: 13px; color: var(--muted); }
-.wk-bar, .wk-kindbar { display: flex; gap: 3px; height: 16px; border-radius: 99px; overflow: hidden; }
+.wk-kindbar { display: flex; gap: 3px; height: 16px; border-radius: 99px; overflow: hidden; }
 .wk-seg { flex-basis: 0; min-width: 8px; }
 .wk-c0 { background: #9D858D; } .wk-c1 { background: #769FB6; } .wk-c2 { background: #D5D6AA; } .wk-c3 { background: #7D8CA3; } .wk-c4 { background: #987D7C; }
 .wk-strength { background: #6C809A; } .wk-pilates { background: #D5D6AA; }
-.wk-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
-.wk-legend li { display: inline-flex; align-items: center; gap: 6px; }
-.wk-legend b { font-weight: 700; }
 .wk-dot { width: 12px; height: 12px; border-radius: 50%; }
+.wk-s0 { stroke: #9D858D; } .wk-s1 { stroke: #769FB6; } .wk-s2 { stroke: #D5D6AA; } .wk-s3 { stroke: #7D8CA3; } .wk-s4 { stroke: #987D7C; }
+/* 請假原因 pie (2026-12-09): ring beside a list of reason, share and classes; the list wraps under the ring when narrow. */
+.wk-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; }
+.wk-pie-chart { flex: none; width: 128px; height: 128px; }
+.wk-pie-slice { fill: none; stroke-width: 22; }
+.wk-pie-sweep { fill: none; stroke: #fff; stroke-width: 26; }
+.wk-pie-total { text-anchor: middle; font-size: 28px; font-weight: 700; fill: currentColor; font-variant-numeric: tabular-nums; }
+.wk-pie-unit { text-anchor: middle; font-size: 13px; fill: var(--muted); }
+.wk-pie-legend { flex: 1 1 170px; max-width: 340px; display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 8px 10px; margin: 0; padding: 0; list-style: none; }
+.wk-pie-legend li { display: contents; }
+.wk-pie-kind { font-weight: 500; }
+.wk-pie-pct { font-size: 20px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.wk-pie-n { font-size: 16px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .wk-leave, .wk-staff, .wk-alerts, .wk-teachers { display: grid; gap: 12px; }
 .wk-kinds { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .wk-kinds b { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
