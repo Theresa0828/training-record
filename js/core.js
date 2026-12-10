@@ -227,6 +227,7 @@ const cleanWord = (word) => word.replace(NOT_IN_NAME, '').replace(NAME_EDGE, '')
  * The colleagues' short ways of writing leave (2026-12-02): (假-病) and 病假- are 病假, (假-事) and 事假- are 事假,
  * (假-遊), 出遊假- and (假-國) are 出遊, (假-師) is the teacher's own leave. Anything else stays as written.
  */
+const PERSONAL_LEAVE = /出差|讀書/;
 const LEAVE_WORDS = { '假-病': '病假', 病假: '病假', '假-事': '事假', 事假: '事假', '假-遊': '出遊', 出遊假: '出遊', 出遊: '出遊', '假-國': '出遊', '假-師': '老師休假' };
 export function leaveReason(text) {
   const raw = String(text || '').replace(/\s+/g, '').replace(DASHES, '-');
@@ -235,10 +236,12 @@ export function leaveReason(text) {
   // 特休 and 休假 are the teacher's own leave too (CLAUDE.md, 第十輪: 同事會寫休假／off／特休).
   if (/特休|休假/.test(raw)) return '老師休假';
   if (/旅遊|旅假/.test(raw)) return '出遊';
+  // 2026-12-10 the user: 出差 and 讀書 on the calendar count as 事假.
+  if (PERSONAL_LEAVE.test(raw)) return '事假';
   return LEAVE_WORDS[raw] || raw;
 }
-// A word that is only leave, with no student: (事假, 旅遊假, 病假. Such a title cannot be read as a name.
-const LEAVE_ONLY = /^[（(]?\s*(?:假\s*[-－—–]\s*\S{1,2}|\S{0,3}假|\S{0,4}(?:off|特休))\s*[）)]?$/i;
+// A word that is only leave, with no student: (事假, 旅遊假, 病假, 出差, 讀書. Such a title cannot be read as a name.
+const LEAVE_ONLY = /^[（(]?\s*(?:假\s*[-－—–]\s*\S{1,2}|\S{0,3}假|\S{0,4}(?:off|特休)|\S{0,2}(?:出差|讀書))\s*[）)]?$/i;
 
 /**
  * One person in a title. A change such as 病假 may come first in brackets, sometimes only the closing one
@@ -252,7 +255,7 @@ function parseTitlePerson(part) {
   const bracket = text.match(/^[（(]?\s*([^（）()\s]{1,8})\s*[）)]\s*/);
   // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明, 魚off-王小明.
   const dashed = !bracket && (text.match(/^(假\s*[-－—–]\s*[病事遊國師]|假\s*[-－—–]\s*旅遊)[\s\-－—–]*/)
-    || text.match(/^([^\s（）()\-－—–]{1,3}假|[^\s（）()\-－—–]{0,4}(?:off|特休))(?:\s*[-－—–]\s*|\s+)/i));
+    || text.match(/^([^\s（）()\-－—–]{1,3}假|[^\s（）()\-－—–]{0,4}(?:off|特休)|[^\s（）()\-－—–]{0,2}(?:出差|讀書))(?:\s*[-－—–]\s*|\s+)/i));
   // Only the opening bracket, then a space or nothing: (事假 王小明, (事假.
   const opened = !bracket && !dashed && text.match(/^[（(]\s*([^（）()\s]{1,8})(?:\s+|$)/);
   const found = bracket || dashed || opened;
@@ -1932,7 +1935,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v68';
+export const APP_VERSION = 'v70';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

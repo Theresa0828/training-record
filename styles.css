@@ -1786,6 +1786,7 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .wk-value b { font-size: 44px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .wk-value small { font-size: 16px; font-weight: 500; color: var(--muted); }
 .wk-note { font-size: 13px; color: var(--muted); }
+.wk-note-part { display: inline-block; white-space: nowrap; }
 .wk-kindbar { display: flex; gap: 3px; height: 16px; border-radius: 99px; overflow: hidden; }
 .wk-seg { flex-basis: 0; min-width: 8px; }
 .wk-c0 { background: #9D858D; } .wk-c1 { background: #769FB6; } .wk-c2 { background: #D5D6AA; } .wk-c3 { background: #7D8CA3; } .wk-c4 { background: #987D7C; }

@@ -179,14 +179,26 @@ function absentTile(alerts) {
   () => openSheet(label, () => h('ul', { class: 'wk-rows' }, ...group.rows), { wide: true }), 'wk-tile is-button', { 'aria-label': `${label} ${n} 位，點開看是誰` });
 }
 
+/**
+ * The line under 上了幾堂. A week that has just begun shows 0 with classes still to come; saying which day it counts
+ * from keeps that 0 from looking broken (2026-12-09 同事回報：「明明有上課為甚麼顯示 0 堂」, on a Wednesday with the
+ * week set to 上週三～本週二, so Monday's class was last week's).
+ */
+function classNote(stats, isThisWeek) {
+  if (!stats.classes && !stats.later) return '這週沒有課';
+  if (!isThisWeek) return '';
+  // Two parts that never break inside, so a narrow phone tile reads 週三起算 / 還有 6 堂 (the dates are in the header).
+  if (!stats.classes) return [h('span', { class: 'wk-note-part' }, `${weekdayName(stats.monday)}起算・`), h('span', { class: 'wk-note-part' }, `還有 ${stats.later} 堂`)];
+  return stats.later ? `還有 ${stats.later} 堂` : '這週的課都上完了';
+}
+
 /** 我的（全部）活躍學生: the number, how it moved from last week, ten weeks as a line, then three small numbers. */
 function heroCard({ stats, trend, alerts, isThisWeek, everyone, thisMonday }) {
   const last = trend.at(-2);
   const change = last ? stats.students - last.students : null;
   const changeText = change === null ? '' : change > 0 ? `↑ +${change} 比上週` : change < 0 ? `↓ ${change} 比上週` : '和上週一樣';
   const tiles = [
-    tile(isThisWeek ? '上了幾堂' : '上課', String(stats.classes), '堂',
-      !stats.classes && !stats.later ? '這週沒有課' : isThisWeek && stats.later ? `還有 ${stats.later} 堂` : isThisWeek ? '這週的課都上完了' : ''),
+    tile(isThisWeek ? '上了幾堂' : '上課', String(stats.classes), '堂', classNote(stats, isThisWeek)),
     tile('請假率', pct(stats.leaveRate), '', stats.leave ? `${stats.leavePeople} 位・${stats.leave} 堂` : '沒有人請假'),
     alerts && absentTile(alerts),
   ].filter(Boolean);
@@ -484,8 +496,11 @@ function startSwitch(start) {
   return h('div', { class: 'wk-weekpick' }, h('span', { class: 'wk-weekpick-label' }, '一週'),
     pillSwitch('start', '一週怎麼算', Object.entries(WEEK_STARTS).map(([key, w]) => [key, w.label]), start, (key) => {
       remember(START_KEY, key);
-      // The same days stay in view, counted the other way.
-      if (shown) shown = weekStartOf(shown, key);
+      // The same days stay in view, counted the other way; the week today is in stays this week (2026-12-09: on a
+      // Wednesday, 這週 turned into 上週 when switched to 上週三～本週二).
+      const today = dateKey();
+      if (shown && today >= shown && today < addDays(shown, 7)) shown = '';
+      else if (shown) shown = weekStartOf(shown, key);
     }));
 }
 
