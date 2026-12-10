@@ -319,6 +319,11 @@ export function parseOwnTitle(title) {
   if (!text) return null;
   const people = text.split(pairMark ? /[/／、，,]/ : /[/／]/).map(parseTitlePerson);
   if (people.length > 2 || people.some((person) => !person)) return null;
+  // The teacher's own leave or a closed day (颱風, 國定假日) stops the whole 1:2 class, written in front of the first
+  // name or not: （假-師） 甲/乙 is no class for 乙 either (2026-12-10, a colleague's 1:2 showed 乙 as held). A student's
+  // own leave stays with that student, and the other comes as usual.
+  const whole = people.find((person) => person.change && (person.change === '老師休假' || CLOSED_WORDS.test(person.change)));
+  if (whole) people.forEach((person) => { if (!person.change) person.change = whole.change; });
   return { open: false, people };
 }
 
@@ -1935,7 +1940,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v72';
+export const APP_VERSION = 'v73';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3307,11 +3312,14 @@ export function deviceText(userAgent, touchPoints, width, height) {
 /*
  * Trainge 扣課對帳 (2026-12-08, v65). Each class goes on the teacher's own booking calendar first, then the teacher
  * books it in Trainge, which puts it on the shared account's 「Trainge系統」 calendar and charges the student's ticket
- * three days after the class. Two slips cost the student or the gym: leave on the calendar with the Trainge booking
+ * two days after the class (three until 2026-12-10). Two slips cost the student or the gym: leave on the calendar with the Trainge booking
  * still there (charged anyway), and a class never booked in Trainge (never charged). The two calendars are laid side
  * by side per teacher, day and start time; whatever has no partner is listed for the teacher and the admins.
  */
-export const TRAINGE_CHARGE_DAYS = 3;
+// 2026-12-10 the user: a class not held but still booked in Trainge has to be fixed within 2 days, or it is charged.
+export const TRAINGE_CHARGE_DAYS = 2;
+// Red (要先處理) from three days or fewer before the charge (2026-12-08 user), so from the day before the class.
+export const TRAINGE_RED_DAYS = 3;
 // How far back the calendars are read: past the charge day, so a missed one is still listed for the admins a while.
 export const TRAINGE_BACK_DAYS = 7;
 // A class not yet booked in Trainge is only worth a reminder from the day before.
@@ -3473,9 +3481,9 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
 const TRAINGE_ORDER = { charge: 0, extra: 1, missing: 2, moved: 3 };
 function traingeRank(item) {
   // Red only within the last three days before the charge (2026-12-08 user), and those lead.
-  if (item.kind === 'charge') return item.charged ? 4 : item.daysLeft <= TRAINGE_CHARGE_DAYS ? 0 : 3;
+  if (item.kind === 'charge') return item.charged ? 4 : item.daysLeft <= TRAINGE_RED_DAYS ? 0 : 3;
   if (item.kind === 'missing') return item.stage === 'after' ? 1 : 3;
-  if (item.kind === 'extra') return item.begun || item.daysLeft <= TRAINGE_CHARGE_DAYS ? 2 : 3;
+  if (item.kind === 'extra') return item.begun || item.daysLeft <= TRAINGE_RED_DAYS ? 2 : 3;
   return 3;
 }
 function compareTraingeItems(a, b) {
@@ -3491,7 +3499,7 @@ export function traingeItemText(item, nameOf = () => '') {
     if (item.charged) return { tag: '可能已經被扣課', group: '可能已經被扣課', todo: '到 Trainge 查這堂有沒有被扣。', urgent: true };
     const tag = item.daysLeft === 0 ? '今天會被扣課' : `還剩 ${item.daysLeft} 天會被扣課`;
     // Red (and counted as 要先處理) only when three days or fewer are left (2026-12-08 user).
-    return { tag, group: '請假會被扣課', todo: '到 Trainge 取消預約。', urgent: item.daysLeft <= TRAINGE_CHARGE_DAYS };
+    return { tag, group: '請假會被扣課', todo: '到 Trainge 取消預約。', urgent: item.daysLeft <= TRAINGE_RED_DAYS };
   }
   if (item.kind === 'missing') {
     return item.stage === 'after'
@@ -3499,7 +3507,7 @@ export function traingeItemText(item, nameOf = () => '') {
       : { tag: '還沒在 Trainge 預約', group: '還沒在 Trainge 預約', todo: '課前到 Trainge 幫學生預約。', urgent: false };
   }
   if (item.kind === 'extra') {
-    return { tag: 'Trainge 有、日曆沒有', group: 'Trainge 有、日曆沒有', todo: '要上就寫進日曆，不上就到 Trainge 取消。', urgent: item.begun || item.daysLeft <= TRAINGE_CHARGE_DAYS };
+    return { tag: 'Trainge 有、日曆沒有', group: 'Trainge 有、日曆沒有', todo: '要上就寫進日曆，不上就到 Trainge 取消。', urgent: item.begun || item.daysLeft <= TRAINGE_RED_DAYS };
   }
   const teacher = nameOf(item.traingeTeacherId) || '別的老師';
   const tag = item.timeDiff && item.teacherDiff ? `時間和老師都不一樣（Trainge ${item.traingeTime}・${teacher}）`

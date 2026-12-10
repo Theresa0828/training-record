@@ -16,7 +16,7 @@ import {
   dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, traingeBookings,
   traingeSkipped, traingeNames, weekTrend, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
   STATUS_RULES, RETURN_DAYS, traingeAccounts, traingeLinks, traingeLeftByStudent, traingePurchases, expiringTickets,
-  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares,
+  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares, TRAINGE_CHARGE_DAYS,
 } from './core.js';
 
 const FRESH_MS = 10 * 60 * 1000;
@@ -522,7 +522,7 @@ const HOW = [
   ['21 天沒來', '最後一堂在 21 到 90 天前；更早的當成已經沒有上了。只在這週出現。'],
   ['請假超過 1 個月', '最後一堂之後都是請假，第一次請假在 30 天以前。'],
   ['人力', '上午是 12 點前、下午 12 到 18 點、晚上 18 點後；請假不算。'],
-  ['Trainge', '這週才有：對帳清單的件數；「會扣錯」是請假但 Trainge 還有預約、3 天內會被扣課這類。'],
+  ['Trainge', `這週才有：對帳清單的件數；「會扣錯」是請假但 Trainge 還有預約、上課後 ${TRAINGE_CHARGE_DAYS} 天會被扣課這類。`],
 ];
 
 function howSheet() {
