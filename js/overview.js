@@ -7,7 +7,8 @@ import {
   dateKey, doneSessions, nextClassNumber, nextClassInfo, findStudentByName, studentForEvent, cleanBirthday, recentPain, painNoteText, learnedSummary, pilatesLevel,
   weightTrends, volumeSeries, ONE_RM_MAX_REPS, painSeries, overallStatus, bodyCompSummary, painList, painText, setPainMap,
   latestAssessment, problemCountText, problemText, openProblems, PROBLEM_STATUS, canDeleteStudent, classTeacherId, classCountFor, countViewerId, countsSeparately,
-  bpHistory, readingText, readingTime,
+  bpHistory, readingText, readingTime, contraText, conditionsText, noneWritten, NO_CONTRA,
+  COMMON_CONDITIONS, hasCondition, toggleCondition, conditionTerms,
 } from './core.js';
 import { openPainSheet, painScores } from './painsheet.js';
 import { exportPdf } from './print.js';
@@ -85,6 +86,49 @@ export function editProfileSheet(student) {
 
     // ② The body: one figure with the pain and the movement problems, the limits beside it.
     const contra = textArea('contraindications', '例如：左膝術後，避免屈膝超過 90 度');
+    // 病史、慢性病 (2026-12-10 呂旻蔚回報 Underlying disease): its own field, shown beside 禁忌 in class.
+    const conditions = textArea('conditions', '例如：高血壓、糖尿病、骨質疏鬆、心臟病、開過刀');
+    // 「無」 in one tap (2026-12-10 使用者回報「禁忌不能填 無」): one handwritten character is easy to misread, and
+    // 無 is then filled in, not a warning. Offered only while the field is empty or says none, so a tap can never
+    // write over what is there.
+    const noneChip = (key, el, label) => {
+      const chip = button(label, () => {
+        const on = !noneWritten(el.value);
+        el.value = on ? NO_CONTRA : '';
+        saveFields({ [key]: el.value });
+        paint();
+      }, 'chip-btn pf-none');
+      const paint = () => {
+        const none = noneWritten(el.value);
+        chip.hidden = !none && !!el.value.trim();
+        chip.setAttribute('aria-pressed', none ? 'true' : 'false');
+      };
+      el.addEventListener('input', paint);
+      paint();
+      return chip;
+    };
+    // Common chronic conditions in one tap each (2026-12-10 使用者); the field keeps whatever else is written.
+    const conditionChips = () => {
+      const none = noneChip('conditions', conditions, '沒有病史');
+      const chips = COMMON_CONDITIONS.map((name) => button(name, () => {
+        const was = conditions.value;
+        conditions.value = toggleCondition(was, name);
+        saveFields({ conditions: conditions.value });
+        conditions.dispatchEvent(new Event('input'));
+        // Taking one out that had a detail written after it can be undone.
+        if (!hasCondition(conditions.value, name) && !conditionTerms(was).includes(name)) {
+          toast(`已拿掉 ${name}`, { label: '復原', run: () => {
+            conditions.value = was;
+            saveFields({ conditions: was });
+            conditions.dispatchEvent(new Event('input'));
+          } });
+        }
+      }, 'chip-btn'));
+      const paint = () => COMMON_CONDITIONS.forEach((name, i) => chips[i].setAttribute('aria-pressed', hasCondition(conditions.value, name) ? 'true' : 'false'));
+      conditions.addEventListener('input', paint);
+      paint();
+      return h('div', { class: 'chips pf-chips', role: 'group', 'aria-label': '常見的病史，點一下加入' }, none, ...chips);
+    };
     const figure = h('div', { class: 'pf-figure' });
     const problems = h('div', { class: 'pf-problems' });
     const openPain = () => openPainSheet('學生資料：疼痛部位', {
@@ -138,7 +182,7 @@ export function editProfileSheet(student) {
     function drawBasis() {
       const s = current();
       const life = lifeNeeds(s);
-      const body = [painList(s.pain || {}).length && painText(s.pain), s.contraindications?.trim()].filter(Boolean).join('・');
+      const body = [painList(s.pain || {}).length && painText(s.pain), contraText(s), conditionsText(s) && `病史：${conditionsText(s)}`].filter(Boolean).join('・');
       const summary = latestSummary(s);
       const latest = latestAssessment(s);
       const named = (latest?.problems || []).filter((p) => p.status !== 'solved').map((p) => p.text).join('、');
@@ -287,7 +331,8 @@ export function editProfileSheet(student) {
         step('2', '身體狀況', '疼痛、禁忌和動作問題畫在同一個人體圖上',
           h('div', { class: 'pf-body' }, figure,
             h('div', { class: 'stack' },
-              field('疼痛與禁忌', '哪裡痛、哪些動作不能做', contra),
+              field('疼痛與禁忌', '哪裡痛、哪些動作不能做', contra, noneChip('contraindications', contra, '沒有禁忌')),
+              field('病史、慢性病', '常見的點一下，其他的寫在欄位裡', conditions, conditionChips()),
               afterTick,
               problems))),
         step('3', '訓練目標', '根據上面 1、2 寫下想達成的事',
@@ -422,6 +467,17 @@ function textCard(student, span, title, iconName, value, emptyText, className = 
   return card(span, title, iconName, open, value
     ? h('span', { class: 'card-text' }, text)
     : h('span', { class: 'card-text' }, h('span', { class: 'card-empty' }, emptyText)), value ? className : '');
+}
+
+/**
+ * 疼痛與禁忌 with 病史 under it (2026-12-10). Written as none (無) it is filled in and quiet, not a warning.
+ */
+function contraCard(student) {
+  const contra = contraText(student);
+  const conditions = conditionsText(student);
+  const warn = [contra, conditions && `病史：${conditions}`].filter(Boolean).join('；');
+  const none = !warn && noneWritten(student.contraindications) ? '沒有禁忌' : '';
+  return textCard(student, 'span-3', '疼痛與禁忌', 'warn', warn || none, '還沒填寫，點一下填寫', warn ? 'is-alert' : '');
 }
 
 const PROBLEM_LABEL = Object.fromEntries(PROBLEM_STATUS);
@@ -750,7 +806,7 @@ export function overviewView({ studentId }) {
         button('照片影片', () => photoSheet(student), 'ghost', { 'aria-label': '照片與影片' }),
         button('編輯資料', () => editProfileSheet(student), 'ghost'))),
     h('main', { class: 'page bento' },
-      textCard(student, 'span-3', '疼痛與禁忌', 'warn', student.contraindications, '還沒填寫，點一下填寫', 'is-alert'),
+      contraCard(student),
       textCard(student, 'span-3', '下次要注意', null, student.nextNotes, '沒有註記'),
       // The goal sits beside the movement problems so the two can be read against each other (2026-11-23).
       textCard(student, 'span-3', '訓練目標', null, student.goal, '還沒填寫，點一下填寫'),

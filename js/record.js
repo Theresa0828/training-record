@@ -9,6 +9,7 @@ import {
   STATUS_DETAILS, statusDetail, statusText, lastPainRecord, painToFollow, dayPainWritten, hasPain,
   isSplit, canSplit, sideOf, sidesFor, tidySides, cellText, beforeFlags,
   makeReading, afterReadings, readingFlags, readingText, readingTime, afterDue, AFTER_FEELINGS, NO_COMPLAINT, spotsText, fillSpots,
+  warnLine, setRpes, setSetRpe, nextSetWithoutRpe, rpeText,
 } from './core.js';
 import { spotsButton, spotsSheet } from './spots.js';
 import { kindLabel } from './today.js';
@@ -584,7 +585,7 @@ export function recordView({ studentId, kind, sessionId }) {
     const meta = [
       equipmentText(row),
       spotsText(row),
-      row.rpe ? `RPE ${row.rpe}` : '',
+      rpeText(row),
       painList(row).length ? `痛 ${painShort(row)}` : '',
       row.tags.length ? `${row.tags.length} 標籤` : '',
       media ? `影像 ${media}` : '',
@@ -800,6 +801,39 @@ export function recordView({ studentId, kind, sessionId }) {
       })), extra));
   }
 
+  // 每一組各記 RPE (2026-12-10 呂旻蔚回報): the numbers go to the set picked under them, then on to the next set
+  // still without one, so three taps fill three sets. The grid's selected set is left where it is.
+  let rpeAt = null;
+  function rpeBox(row, change) {
+    const rpes = setRpes(row);
+    if (!rpeAt || rpeAt.row !== selected.row || rpeAt.set >= rpes.length) {
+      // The first set done without an effort yet, else the set picked in the grid, else the first without one.
+      const doneOpen = row.sets.findIndex((set, i) => set.done && !rpes[i]);
+      const first = doneOpen !== -1 ? doneOpen : !rpes[selected.set] ? selected.set : rpes.findIndex((v) => !v);
+      rpeAt = { row: selected.row, set: first === -1 ? selected.set : first };
+    }
+    const at = rpeAt.set;
+    const many = rpes.length > 1;
+    const pick = (v) => change(() => {
+      const was = rpes[at];
+      setSetRpe(row, at, was === v ? null : v);
+      if (was !== v && many) {
+        const next = nextSetWithoutRpe(row, at);
+        if (next !== -1) rpeAt = { row: selected.row, set: next };
+      }
+    });
+    const legacy = !rpes.some(Boolean) && row.rpe;
+    return h('div', { class: 'feel-box is-wide feel-rpe', role: 'group', 'aria-label': many ? `費力，第${SET_NAMES[at]}組` : '費力' },
+      h('div', { class: 'feel-head' }, icon('effort'), h('span', {}, '費力')),
+      h('div', { class: 'feel-chips' }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => button(String(v), () => pick(v), `chip-btn rpe-${effortLevel(v)}`, {
+        'aria-pressed': rpes[at] === v ? 'true' : 'false',
+      }))),
+      many && h('div', { class: 'rpe-sets' },
+        rpes.map((v, i) => button([h('span', {}, `第${SET_NAMES[i]}組`), h('b', {}, v ? String(v) : '—')], () => { rpeAt = { row: selected.row, set: i }; renderPanel(); },
+          `rpe-set${v ? ` is-${effortLevel(v)}` : ''}`, { 'aria-pressed': i === at ? 'true' : 'false', 'aria-label': `第${SET_NAMES[i]}組，${v ? `費力 ${v}` : '還沒記'}` })),
+        legacy && h('span', { class: 'muted small' }, `之前記整個動作：${row.rpe}`)));
+  }
+
   function toggleIn(list, value) {
     const index = list.indexOf(value);
     if (index === -1) list.push(value);
@@ -895,8 +929,7 @@ export function recordView({ studentId, kind, sessionId }) {
     return [
       panelTop(row, '', null),
       h('div', { class: 'feel-grid' },
-        feelBox('費力', 'effort', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], row.rpe, (v) => change(() => { row.rpe = row.rpe === v ? null : v; }),
-          { className: 'is-wide feel-rpe', chipClass: (v) => `rpe-${effortLevel(v)}` }),
+        rpeBox(row, change),
         pilates && feelBox('品質', 'star', [1, 2, 3, 4, 5], row.quality, (v) => change(() => { row.quality = row.quality === v ? null : v; }), { className: 'feel-even span-3' }),
         pilates && feelBox('協助', 'hand', ASSIST_LEVELS, row.assist, (v) => change(() => { row.assist = row.assist === v ? null : v; }), { className: 'feel-even span-3' }),
         h('div', { class: 'feel-box span-2', role: 'group', 'aria-label': '疼痛' },
@@ -1501,12 +1534,12 @@ export function recordView({ studentId, kind, sessionId }) {
   // 禁忌 and 注意 from the profile, and this class's small goal (2026-11-26), which can change in 小目標與備註.
   const banner = h('div', { class: 'banner' });
   function paintBanner() {
-    const warn = student.contraindications || student.nextNotes;
+    const warn = warnLine(student) || student.nextNotes;
     const goal = String(session.classGoal || '').trim();
     banner.hidden = !warn && !goal;
     banner.replaceChildren(icon(warn ? 'warn' : 'star'),
       h('div', {},
-        student.contraindications && h('p', {}, `禁忌：${student.contraindications}`),
+        warnLine(student) && h('p', {}, warnLine(student)),
         student.nextNotes && h('p', {}, `注意：${student.nextNotes}`),
         goal && h('p', { class: 'banner-goal' }, `小目標：${goal}`)));
   }

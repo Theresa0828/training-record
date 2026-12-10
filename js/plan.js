@@ -8,6 +8,7 @@ import {
   springKind, springForApparatus, patternCounts, dateKey, addDays, dateWithWeek, bookingFrom, partnerFor, planForPartner, ownHistory,
   fillSpots, DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
   isSplit, canSplit, sideOf, sidesFor, tidySides,
+  warnLine,
 } from './core.js';
 import { me, team, mine, myPlan, myPlanId } from './team.js';
 import { exercisePicker, rememberSwaps } from './library.js';
@@ -472,8 +473,8 @@ export function planView({ studentId }) {
         h('div', { class: 'plan-side' },
           pair && pairNote,
           classGoalCard(),
-          (student.contraindications || student.nextNotes) && h('section', { class: 'callout stack-sm plan-alert' },
-            student.contraindications && h('p', { class: 'contra' }, `禁忌：${student.contraindications}`),
+          (warnLine(student) || student.nextNotes) && h('section', { class: 'callout stack-sm plan-alert' },
+            warnLine(student) && h('p', { class: 'contra' }, warnLine(student)),
             student.nextNotes && h('p', {}, `注意：${student.nextNotes}`)),
           goalCard(),
           problemsCard()),

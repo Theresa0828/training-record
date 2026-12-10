@@ -325,6 +325,8 @@ textarea.input { min-height: 96px; resize: vertical; }
 .banner { display: flex; gap: 8px; margin: 0 12px; padding: 10px 14px; border-radius: 18px; background: var(--alert-soft); color: var(--on-alert-soft); line-height: 1.4; }
 .banner .icon { width: 18px; height: 18px; margin-top: 2px; }
 .banner p + p { margin-top: 2px; }
+/* 禁忌 and 病史 each on their own line (v71). */
+.banner p, .hero-note > span, .plan-alert .contra { white-space: pre-line; }
 .guide { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 18px; }
 .guide .icon { color: var(--primary-text); }
 .guide-text { flex: 1; font-size: 16px; line-height: 1.35; }
@@ -1166,6 +1168,8 @@ textarea.input.class-goal-input { min-height: 64px; font-size: 20px; line-height
 .rp-bar { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; flex: 1; max-width: 110px; }
 .rp-bar i { height: 12px; border-radius: 3px; background: var(--soft); }
 .rp-effort b { font-size: 20px; font-weight: 700; min-width: 1.2em; }
+.rp-effort.has-each { flex-wrap: wrap; row-gap: 2px; }
+.rp-each { flex-basis: 100%; font-size: 13px; color: var(--muted); }
 .rp-bar.is-low i.on, .rp-key .is-low { background: var(--effort-low); }
 .rp-bar.is-mid i.on, .rp-key .is-mid { background: var(--effort-mid); }
 .rp-bar.is-high i.on, .rp-key .is-high { background: var(--effort-high); }
@@ -1236,6 +1240,15 @@ textarea.input.class-goal-input { min-height: 64px; font-size: 20px; line-height
 .feel-rpe .rpe-mid[aria-pressed="true"] { background: var(--effort-mid); color: #FCFBF6; }
 .feel-rpe .rpe-high[aria-pressed="true"] { background: var(--effort-high); color: #FCFBF6; }
 .feel-rpe .chip-btn[aria-pressed="true"]::after { background: #FCFBF6; }
+/* 每一組各記 RPE (2026-12-10): which set the numbers go to, under them. The set being filled has the next-step ring. */
+.feel-rpe { flex-wrap: wrap; row-gap: 6px; }
+.rpe-sets { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 54px; }
+.btn.rpe-set { display: inline-flex; align-items: center; min-height: 40px; padding: 2px 12px; gap: 6px; font-size: 13px; font-weight: 500; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.btn.rpe-set b { font-size: 16px; font-weight: 700; min-width: 1em; border-bottom: 3px solid transparent; line-height: 1.2; }
+.btn.rpe-set.is-low b { border-color: var(--effort-low); }
+.btn.rpe-set.is-mid b { border-color: var(--effort-mid); }
+.btn.rpe-set.is-high b { border-color: var(--effort-high); }
+.btn.rpe-set[aria-pressed="true"] { background: var(--next-soft); color: var(--fg); box-shadow: inset 0 0 0 2px var(--next); }
 .feel-pain { flex: 1; }
 .chip-btn.feel-pain.is-pain { background: var(--alert-soft); color: var(--on-alert-soft); box-shadow: inset 0 0 0 1.5px var(--alert); }
 .feel-grid.is-tight { gap: 6px; }
@@ -1389,6 +1402,7 @@ video.photo-img { object-fit: contain; background: #020300; }
 /* Student profile (2026-11-24): bigger names on every field, and the important part laid out as one line of thought:
    1 daily life → 2 the body (pain, limits and movement problems on one figure) → 3 the goal, with what it rests on. */
 .pf-field { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.pf-field .pf-none { justify-self: start; }
 .pf-label { font-size: 16px; font-weight: 500; color: var(--fg); }
 .pf-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 32px; }
 .pf-basic { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; padding: 14px; border-radius: 18px; background: var(--soft); }
@@ -1856,3 +1870,6 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
   .wk-range { font-size: 16px; }
   .wk-table th, .wk-table td { padding: 8px 3px; font-size: 13px; }
 }
+/* 病史 chips under the field (v71): 沒有病史 first, then the common conditions. */
+.pf-chips { margin-top: 2px; }
+.pf-chips .chip-btn { min-height: 40px; }

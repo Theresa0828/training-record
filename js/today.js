@@ -1,6 +1,6 @@
 import { h, button, go, tab, tabBar, refreshView } from './dom.js';
 import * as store from './store.js';
-import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory, markedNameFixes } from './core.js';
+import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory, markedNameFixes, warnLine } from './core.js';
 import { calendarsHere, currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
@@ -118,7 +118,7 @@ function heroCard(lesson, span) {
     const { student } = item;
     const needsProfile = !student.contraindications && !student.goal;
     return [
-      student.contraindications && h('div', { class: 'hero-note is-alert' }, icon('warn'), h('span', {}, who(item, student.contraindications))),
+      warnLine(student) && h('div', { class: 'hero-note is-alert' }, icon('warn'), h('span', {}, who(item, warnLine(student)))),
       student.nextNotes && h('div', { class: 'hero-note' }, icon('clock'), h('span', {}, who(item, student.nextNotes))),
       needsProfile && h('div', { class: 'hero-note' }, icon('warn'), h('span', {}, who(item, '還沒填目標和禁忌，可以先按「看總覽」補上。'))),
     ].filter(Boolean);

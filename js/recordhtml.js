@@ -5,7 +5,7 @@
 import {
   painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
-  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml,
+  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml, rpeText,
 } from './core.js';
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/g;
@@ -261,14 +261,14 @@ function exercisesHtml(session, apparatus = {}) {
     return `<tr><td class="n">${i + 1}</td>
 <td><b>${esc(row.name)}</b>${equipment ? `<br><small>${esc(equipment)}</small>` : ''}</td>
 <td>${setsHtml(row)}</td>
-${show.rpe ? cell(row.rpe, 's') : ''}
+${show.rpe ? cell(rpeText(row, ''), 's') : ''}
 ${show.pain ? cell(painCell(row)) : ''}
 ${show.quality ? cell(row.quality, 's') : ''}
 ${show.assist ? cell(row.assist, 's') : ''}
 ${show.extra ? cell(extra) : ''}</tr>`;
   }).join('');
   // What every number, letter and dash means, right under the table, for a reader who has never used the app.
-  const legend = ['— 表示沒有記錄', show.rpe && '自覺費力 RPE 1–10，10 是最費力', show.pain && '疼痛 0–10，0 是不痛',
+  const legend = ['— 表示沒有記錄', show.rpe && `自覺費力 RPE 1–10，10 是最費力${rows.some((r) => rpeText(r, '').includes('・')) ? '；每組不一樣時依序寫每一組（6・7・8）' : ''}`, show.pain && '疼痛 0–10，0 是不痛',
     show.quality && '動作品質 1–5，5 是最好', show.assist && '老師協助分無、少、中、多', springLegend(rows)].filter(Boolean).join('。');
   return `<table class="grid"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table><p class="legend">${esc(legend)}。</p>`;
 }
@@ -402,9 +402,9 @@ export function buildRecordHtml({
     ? `<div class="note">這是修改後的版本，修改時間 ${esc(displayStamp(Date.parse(session.editedAt || '') || session.updatedAt || savedAt))}。修改前的版本另外保留在同一個資料夾。</div>`
     : '';
   const lateNote = late
-    ? `<p class="late">這份紀錄在 ${esc(displayStamp(savedAt))} 產生（上課日之後）：禁忌、學生資料的疼痛、訓練目標、下次要注意、生活與運動是產生時的內容；動作問題和身體組成用 ${esc(shortDay)} 以前最近的一次。</p>`
+    ? `<p class="late">這份紀錄在 ${esc(displayStamp(savedAt))} 產生（上課日之後）：禁忌、病史、學生資料的疼痛、訓練目標、下次要注意、生活與運動是產生時的內容；動作問題和身體組成用 ${esc(shortDay)} 以前最近的一次。</p>`
     : '';
-  const alert = `<div class="alert"><span class="t">禁忌與疼痛</span><br>禁忌：${student.contraindications ? para(student.contraindications) : '沒有記錄'}${profilePainText ? `<br>疼痛：${esc(profilePainText)}` : ''}</div>`;
+  const alert = `<div class="alert"><span class="t">禁忌與疼痛</span><br>禁忌：${student.contraindications ? para(student.contraindications) : '沒有記錄'}${String(student.conditions || '').trim() ? `<br>病史、慢性病：${para(student.conditions)}` : ''}${profilePainText ? `<br>疼痛：${esc(profilePainText)}` : ''}</div>`;
 
   const body = `
 <table class="top"><tr><td><h1>訓練紀錄・${esc(student.name)}</h1>${idBits ? `<div class="id">${esc(idBits)}</div>` : ''}</td>

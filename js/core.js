@@ -1257,7 +1257,7 @@ const CONFLICT_TEXT = '和別人同時改了';
 // Which part of the student details a field is (2026-11-26: App 記下誰改了什麼). Unlisted fields are bookkeeping.
 const FIELD_PARTS = {
   name: '姓名', aliases: '日曆其他寫法', birthday: '生日', job: '生活與運動', sports: '生活與運動', dailyNeeds: '生活與運動',
-  contraindications: '疼痛與禁忌', pain: '疼痛與禁忌', goal: '訓練目標', nextNotes: '下次要注意', assessments: '動作問題',
+  contraindications: '疼痛與禁忌', pain: '疼痛與禁忌', conditions: '病史、慢性病', goal: '訓練目標', nextNotes: '下次要注意', assessments: '動作問題',
   bodyComp: '身體組成', packageSize: '第幾堂', classStart: '第幾堂', classCount: '第幾堂', nextClassDate: '下次上課',
   nextClassTime: '下次上課', archived: '封存', afterBp: '運動後要量血壓',
 };
@@ -1935,7 +1935,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v70';
+export const APP_VERSION = 'v72';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2454,7 +2454,7 @@ export function rowDetails(row) {
   return [
     equipmentText(row),
     spotsText(row) ? `格數 ${spotsText(row)}` : '',
-    row.rpe ? `RPE ${row.rpe}` : '',
+    rpeText(row),
     row.replacedFrom ? `由 ${row.replacedFrom.name} 換來` : '',
     pain ? `痛 ${pain}` : '',
     painNoteText(row) ? `疼痛附註：${painNoteText(row)}` : '',
@@ -2942,6 +2942,8 @@ export function reportRows(session, history, find = () => null) {
       sideParts: sidesParts(row),
       sets: done.length,
       rpe: row.rpe || null,
+      // Each set when they differ (6・7・8); the bar shows the hardest.
+      rpeEach: rpeText(row, '').includes('・') ? rpeText(row, '') : '',
     };
   });
 }
@@ -2951,6 +2953,98 @@ export function reportRegions(rows) {
   const counts = new Map();
   for (const row of rows) if (row.region) counts.set(row.region, (counts.get(row.region) || 0) + 1);
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([region, count]) => ({ region, count }));
+}
+
+// 每一組各記 RPE (2026-12-10 呂旻蔚回報「希望每一組的 RPE 可以獨立開來」): each set keeps its own set.rpe.
+// row.rpe stays as the exercise's effort, the hardest set, so the status rules, the student report and an iPad
+// still on an older version read it as before (docs/整體狀態判斷.md). A row from before has only row.rpe.
+export function setRpes(row) {
+  return (row?.sets || []).map((set) => (Number(set?.rpe) > 0 ? Number(set.rpe) : null));
+}
+export function hasSetRpe(row) {
+  return setRpes(row).some(Boolean);
+}
+/** Sets one set's effort (null clears it) and keeps row.rpe as the hardest set. */
+export function setSetRpe(row, index, value) {
+  const set = row?.sets?.[index];
+  if (!set) return;
+  if (value) set.rpe = value;
+  else delete set.rpe;
+  const all = setRpes(row).filter(Boolean);
+  row.rpe = all.length ? Math.max(...all) : null;
+}
+/** The next set still without an effort, after the one given; -1 when every set has one. */
+export function nextSetWithoutRpe(row, from) {
+  const rpes = setRpes(row);
+  for (let step = 1; step <= rpes.length; step += 1) {
+    const i = (from + step) % rpes.length;
+    if (!rpes[i]) return i;
+  }
+  return -1;
+}
+/** 'RPE 7', or each set when they differ: 'RPE 6・7・8' (— for a set not marked). '' when none. */
+export function rpeText(row, prefix = 'RPE ') {
+  const rpes = setRpes(row);
+  if (!rpes.some(Boolean)) return row?.rpe ? `${prefix}${row.rpe}` : '';
+  const marked = rpes.filter(Boolean);
+  if (marked.length === rpes.length && marked.every((v) => v === marked[0])) return `${prefix}${marked[0]}`;
+  return `${prefix}${rpes.map((v) => v || '—').join('・')}`;
+}
+
+// 禁忌填「無」 (2026-12-10 使用者回報「禁忌不能填 無」): writing that there is none is filled in, not a warning.
+const NONE_WRITTEN = /^(?:無|沒有|沒|none|nil|n\/?a|[-－—–]+|無禁忌|沒有禁忌|目前無|目前沒有|暫無)[。.！!]?$/i;
+export const NO_CONTRA = '無';
+export function noneWritten(text) {
+  return NONE_WRITTEN.test(String(text || '').trim());
+}
+/** The contraindications to warn about: '' when none are written or it says there are none. */
+export function contraText(student) {
+  const text = String(student?.contraindications || '').trim();
+  return text && !noneWritten(text) ? text : '';
+}
+/** 病史、慢性病 (2026-12-10 呂旻蔚回報 Underlying disease), '' when not written or written as none. */
+export function conditionsText(student) {
+  const text = String(student?.conditions || '').trim();
+  return text && !noneWritten(text) ? text : '';
+}
+// Common chronic conditions to tap (2026-12-10 使用者「慢性病也想要有預設可以直接勾選」). Claude's list, to be
+// confirmed by the user; anything else is written in the field.
+export const COMMON_CONDITIONS = ['高血壓', '糖尿病', '高血脂', '心臟病', '中風', '骨質疏鬆', '退化性關節炎',
+  '類風濕性關節炎', '氣喘', '甲狀腺疾病', '腎臟病', '癌症', '懷孕'];
+const TERM_SPLIT = /[、,，;；\n]/;
+/** The items written in the 病史 field, each trimmed: '高血壓、糖尿病（吃藥）' → ['高血壓', '糖尿病（吃藥）']. */
+export function conditionTerms(text) {
+  if (noneWritten(text)) return [];
+  return String(text || '').split(TERM_SPLIT).map((t) => t.trim()).filter(Boolean);
+}
+/** Whether a condition is written, also with a detail after it (糖尿病（吃藥）). */
+export function hasCondition(text, name) {
+  return conditionTerms(text).some((t) => t.startsWith(name));
+}
+/**
+ * Tap a common condition: added at the end with 、 (無 is replaced), or taken out with any detail written after it.
+ * Anything else typed in the field stays as it was.
+ */
+export function toggleCondition(text, name) {
+  const value = noneWritten(text) ? '' : String(text || '');
+  if (hasCondition(value, name)) {
+    // Each item with the mark before it; the items for this condition go with that mark, so a line break after
+    // them stays. The first item left drops its mark.
+    const parts = value.split(/([、,，;；\n])/);
+    const kept = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      if (!parts[i].trim().startsWith(name)) kept.push([i ? parts[i - 1] : '', parts[i]]);
+    }
+    return kept.map(([mark, item], i) => (i ? mark : '') + item).join('').replace(/[、,，;；\s]+$/, '').replace(/^[、,，;；\s]+/, '');
+  }
+  const trimmed = value.replace(/[、,，;；\s]+$/, '');
+  return trimmed ? `${trimmed}、${name}` : name;
+}
+/** 禁忌 and 病史 for the today, class and plan screens, each on its own line: '禁忌：左膝術後\n病史：高血壓'. '' when neither. */
+export function warnLine(student) {
+  const contra = contraText(student);
+  const conditions = conditionsText(student);
+  return [contra && `禁忌：${contra}`, conditions && `病史：${conditions}`].filter(Boolean).join('\n');
 }
 
 /** 1–3 easy, 4–6 moderate, 7–10 hard, for colouring the effort bar. */

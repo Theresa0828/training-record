@@ -142,12 +142,14 @@ function amountCell(row) {
   return h('span', { class: 'rp-amount' }, h('span', { class: 'rp-unit' }, '—'));
 }
 
-function effortCell(rpe) {
+// The bar is the hardest set; when the sets differ, each is written small under it (2026-12-10).
+function effortCell(rpe, each = '') {
   if (!rpe) return h('span', { class: 'rp-effort' }, h('span', { class: 'rp-unit' }, '—'));
   const level = effortLevel(rpe);
-  return h('span', { class: 'rp-effort', 'aria-label': `費力 ${rpe} 分，10 分是最努力` },
+  return h('span', { class: `rp-effort${each ? ' has-each' : ''}`, 'aria-label': `費力 ${rpe} 分，10 分是最努力${each ? `，每組 ${each}` : ''}` },
     h('span', { class: `rp-bar is-${level}`, 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < rpe ? 'on' : '' }))),
-    h('b', {}, rpe));
+    h('b', {}, rpe),
+    each && h('small', { class: 'rp-each', 'aria-hidden': 'true' }, `每組 ${each}`));
 }
 
 function exercisesCard(rows) {
@@ -170,7 +172,7 @@ function exercisesCard(rows) {
         // 單側動作左右不一樣 (2026-12-04): each side on its own line, 左Ⓛ 10 下 / 右Ⓡ 6 下 (circled since v62).
         row.sideParts ? h('b', { class: 'rp-sides' }, row.sideParts.map(([side, text]) => h('span', {}, sideMark(side), ` ${text}`))) : h('b', {}, row.reps || '—'),
         h('span', { class: 'rp-sets', 'aria-label': `${row.sets} 組` }, Array.from({ length: row.sets }, () => h('i')))),
-      effortCell(row.rpe)))),
+      effortCell(row.rpe, row.rpeEach)))),
     h('p', { class: 'rp-legend' },
       anyUp && h('span', {}, h('span', { class: 'rp-up' }, '↑2'), ' 比上次重 2 公斤'),
       h('span', {}, h('span', { class: 'rp-sets' }, h('i')), ' 一個圓點是一組'),
