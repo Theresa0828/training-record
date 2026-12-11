@@ -13,10 +13,10 @@ import { team, me, visible } from './team.js';
 import { traingeByTeacher, openTraingeEveryone, refreshTrainge } from './trainge.js';
 import { ledgerFor, refreshLedger } from './traingemail.js';
 import {
-  dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, traingeBookings,
+  dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, calendarBookings,
   traingeSkipped, traingeNames, weekTrend, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
   STATUS_RULES, RETURN_DAYS, traingeAccounts, traingeLinks, traingeLeftByStudent, traingePurchases, expiringTickets,
-  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares, TRAINGE_CHARGE_DAYS,
+  EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares, TRAINGE_CHARGE_DAYS, CLINIC_LABEL,
 } from './core.js';
 
 const FRESH_MS = 10 * 60 * 1000;
@@ -54,7 +54,7 @@ function ensureWeek(monday, today, all) {
   if (known && (known.loading || Date.now() - known.at < FRESH_MS)) return;
   const { from, days } = weekRead(monday, today);
   const choice = calendarsHere();
-  const body = { from, days, all, fresh, names: traingeNames({ name: connection()?.teacher || '' }), calendars: { ids: choice.ids, kinds: choice.kinds } };
+  const body = { from, days, all, fresh, names: traingeNames({ name: connection()?.teacher || '' }), calendars: { ids: choice.ids, kinds: choice.kinds }, clinic: true };
   fresh = false;
   reads.set(key, { ...(known || {}), loading: true });
   // An admin's read covers every colleague's calendars: give the cloud longer than usual.
@@ -86,7 +86,7 @@ function sampleBookings(today) {
     ...fromSessions,
     leave(-34, '示範學員 C', '病假'), leave(-27, '示範學員 C', '病假'), leave(-20, '示範學員 C', '病假'), leave(-13, '示範學員 C', '事假'),
     leave(-4, '示範學員 E', '出遊', '15:00'),
-  ];
+  ].map((b) => (b.student === '示範學員 H' ? { ...b, clinic: true } : b));
 }
 
 /** Everything the page shows for the week picked, or what to say instead. */
@@ -102,7 +102,7 @@ function weekData(monday, today, admin) {
   if (!read.raw) return { loading: !read.error, error: read.error, now };
   const people = read.raw.people || [];
   const skipped = traingeSkipped(people, read.raw.unreadable);
-  return { bookings: traingeBookings(read.raw.bookings, people), people, skipped, now, error: read.error };
+  return { bookings: calendarBookings(read.raw.bookings, people), people, skipped, now, error: read.error };
 }
 
 const pct = (n) => `${n}%`;
@@ -211,7 +211,15 @@ function heroCard({ stats, trend, alerts, isThisWeek, everyone, thisMonday }) {
         h('span', { class: 'wk-value' }, h('b', {}, String(stats.students)), h('small', {}, '人')),
         changeText && h('span', { class: `wk-change${change > 0 ? ' is-up' : ''}` }, changeText)),
       trend.length > 1 ? trendLine(trend, thisMonday) : h('p', { class: 'muted small wk-trend' }, '從 2026/11/2 那週開始算，下週起會畫出趨勢。')),
-    h('div', { class: `wk-tiles is-${tiles.length}` }, ...tiles));
+    h('div', { class: `wk-tiles is-${tiles.length}` }, ...tiles),
+    clinicLine(stats.clinic));
+}
+
+/** 預約診 apart (2026-12-11 the user chose 另外列): its classes are in none of the numbers above. */
+function clinicLine(clinic) {
+  if (!clinic || !(clinic.classes + clinic.later + clinic.leave)) return null;
+  const parts = [clinic.classes && `上了 ${clinic.classes} 堂`, clinic.later && `還有 ${clinic.later} 堂`, clinic.leave && `請假 ${clinic.leave} 堂`, `${clinic.students} 位`].filter(Boolean);
+  return h('p', { class: 'wk-clinic small' }, h('b', {}, CLINIC_LABEL), ` ${parts.join('・')}`, h('span', { class: 'muted' }, '・不算在上面'));
 }
 
 const openStudent = (student) => () => go('overview', { studentId: student.id });
@@ -542,7 +550,7 @@ function ticketsFor({ data, admin, everyone, students, allStudents, monday, toda
   const slots = raw.slots || [];
   const people = raw.people || {};
   const accounts = traingeAccounts({ orders, slots, today, now: data.now });
-  const links = traingeLinks({ slots, people, bookings: data.bookings, students: allStudents, staff: team() });
+  const links = traingeLinks({ slots, people, bookings: (data.bookings || []).filter((b) => !b.clinic), students: allStudents, staff: team() });
   const shown = new Set(students.map((s) => s.id));
   const left = Object.fromEntries(Object.entries(traingeLeftByStudent(accounts, links, today)).filter(([id]) => shown.has(id)));
   const week = (start) => traingePurchases({ orders, people, links, students: allStudents, from: start, to: addDays(start, 7) });

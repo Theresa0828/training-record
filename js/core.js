@@ -195,11 +195,19 @@ export function isUnreadableBooking(title, teacher) {
  * Pilates or strength, and the title is only the student's name. Two students with the same name get
  * a four-digit birthday after it: 王小明 0828.
  */
-export const CALENDAR_KINDS = [['pilates', '皮拉提斯'], ['strength', '重訓'], ['shared', '公司共用']];
+export const CALENDAR_KINDS = [['pilates', '皮拉提斯'], ['strength', '重訓'], ['clinic', '預約診'], ['shared', '公司共用']];
+
+/**
+ * 預約診 (2026-12-11 the user): a teacher's own calendar of students who come from 老師（預約診）. They are recorded like
+ * any class, but are not checked out or booked in Trainge, so the class has no number (第幾堂), is never reconciled with
+ * Trainge, and the weekly numbers list it apart. Titles read like the other own calendars: only the name.
+ */
+export const CLINIC_LABEL = '預約診';
 
 /** A first guess from the calendar's name; the teacher can change it in 設定. */
 export function guessCalendarKind(name) {
   const text = String(name || '').toLowerCase();
+  if (/預約診|門診/.test(text)) return 'clinic';
   if (/皮拉提斯|pilates|器械|reformer/.test(text)) return 'pilates';
   if (/重訓|肌力|weight|strength|健身/.test(text)) return 'strength';
   return 'shared';
@@ -222,6 +230,9 @@ const MARKS_AT_START = /^[^\p{L}\p{N}（(]+/u;
 const NOT_IN_NAME = /[^\p{L}\p{N}·・.'’\-－]/gu;
 const NAME_EDGE = /^[·・.'’\-－]+|[·・.'’\-－]+$/g;
 const cleanWord = (word) => word.replace(NOT_IN_NAME, '').replace(NAME_EDGE, '');
+// 不約課 with its brackets (both, one or none) and a dash after it: (不約課)王小明, 不約課-王小明, 王小明（不約課）.
+const NO_TRAINGE = /不約課/;
+const NO_TRAINGE_WORD = /[（(]?\s*不約課\s*[）)]?\s*[-－—–]?/g;
 
 /**
  * The colleagues' short ways of writing leave (2026-12-02): (假-病) and 病假- are 病假, (假-事) and 事假- are 事假,
@@ -251,6 +262,10 @@ const LEAVE_ONLY = /^[（(]?\s*(?:假\s*[-－—–]\s*\S{1,2}|\S{0,3}假|\S{0,4
 function parseTitlePerson(part) {
   // 隔週 in front only says the student comes every other week (2026-12-03): it is a note, not leave.
   let text = String(part || '').trim().replace(MARKS_AT_START, '').replace(/^隔週\s*[-－—–]?\s*/, '');
+  // 不約課 (2026-12-11 the user): a class held but on purpose not booked in Trainge, how a teacher gives back a class
+  // Trainge charged too many. It is a class, never leave, and never the name, wherever it is written.
+  const noTrainge = NO_TRAINGE.test(text);
+  if (noTrainge) text = text.replace(NO_TRAINGE_WORD, ' ').trim().replace(MARKS_AT_START, '');
   let change = '';
   const bracket = text.match(/^[（(]?\s*([^（）()\s]{1,8})\s*[）)]\s*/);
   // Leave may also come first with a dash instead of brackets: 病假-王小明, 出遊假-王小明, 魚off-王小明.
@@ -296,7 +311,7 @@ function parseTitlePerson(part) {
   }
   if (!birthday) birthday = words.find((word) => /^\d{4}$/.test(word)) || '';
   if (!name || name.length > 12 || LEAVE_ONLY.test(name)) return null;
-  return { student: name, birthday, change };
+  return { student: name, birthday, change, ...(noTrainge ? { noTrainge: true } : {}) };
 }
 
 /**
@@ -312,6 +327,9 @@ export function parseOwnTitle(title) {
   if (/^[（(]?\s*假\s*[-－—–]\s*師\s*[）)]?\s*$/.test(text)) return { open: true, people: [] };
   // Only leave and no one's name (事假, 病假, 特休, 老師特休) is no student either (2026-12-03 the user): not shown.
   if (LEAVE_ONLY.test(text.replace(/[（）()]/g, '').trim())) return { open: true, people: [] };
+  // 不約課 alone names no one; written in front of a 1:2 class it is for both students.
+  if (NO_TRAINGE.test(text) && !text.replace(NO_TRAINGE_WORD, '').replace(/[\s（）()]/g, '')) return { open: true, people: [] };
+  const wholeNoTrainge = /^[（(]?\s*不約課/.test(text);
   // 一對二 and the marks after it (❗️, ：, a space) come off; the names follow.
   // Only then do 、 and commas split names, so a comma in any other title is not read as a second student.
   const pairMark = /^一對二/.test(text);
@@ -324,6 +342,7 @@ export function parseOwnTitle(title) {
   // own leave stays with that student, and the other comes as usual.
   const whole = people.find((person) => person.change && (person.change === '老師休假' || CLOSED_WORDS.test(person.change)));
   if (whole) people.forEach((person) => { if (!person.change) person.change = whole.change; });
+  if (wholeNoTrainge) people.forEach((person) => { person.noTrainge = true; });
   return { open: false, people };
 }
 
@@ -402,24 +421,28 @@ export function parsePlainTitle(title) {
  */
 export function bookingsFromEvent(event, teacher) {
   const own = event.calendarKind && event.calendarKind !== 'shared';
-  const base = { id: event.id, date: event.date, time: event.time };
+  // A 預約診 class is not Pilates or strength by its calendar: strength until the teacher records otherwise.
+  const clinic = event.calendarKind === 'clinic';
+  const base = { id: event.id, date: event.date, time: event.time, ...(clinic ? { clinic: true } : {}) };
+  const ownKind = clinic ? 'strength' : event.calendarKind;
   // An old-style title still reads the same way on any calendar.
   const formal = parseBookingTitle(event.title, teacher);
-  if (formal) return [{ ...base, student: formal.student, birthday: '', kind: own ? event.calendarKind : formal.kind, unreadable: false, title: '' }];
+  if (formal) return [{ ...base, student: formal.student, birthday: '', kind: own && !clinic ? ownKind : formal.kind, unreadable: false, title: '' }];
   if (!own) return [{ ...base, student: '', birthday: '', kind: 'strength', unreadable: isUnreadableBooking(event.title, teacher), title: event.title }];
   const parsed = parseOwnTitle(event.title);
   if (parsed?.open) return [];
-  if (!parsed) return [{ ...base, student: '', birthday: '', kind: event.calendarKind, unreadable: true, title: event.title }];
+  if (!parsed) return [{ ...base, student: '', birthday: '', kind: ownKind, unreadable: true, title: event.title }];
   const pair = parsed.people.length > 1;
   return parsed.people.map((person, index) => ({
     ...base,
     ...(pair ? { id: `${event.id}#${index + 1}`, group: event.id } : {}),
     student: person.student,
     birthday: person.birthday,
-    kind: event.calendarKind,
+    kind: ownKind,
     unreadable: false,
     title: '',
     ...(person.change ? { change: person.change } : {}),
+    ...(person.noTrainge ? { noTrainge: true } : {}),
   }));
 }
 
@@ -885,6 +908,8 @@ export function classShort(no, size) {
  */
 export function nextClassNumber(history, student) {
   if (student?.classStart?.no) return { no: student.classStart.no, size: student.classStart.size };
+  // 預約診 classes have no number and do not move the count (2026-12-11).
+  history = (history || []).filter((s) => !s.clinic);
   const index = history.findIndex((s) => s.classNo);
   const size = student?.packageSize || history[Math.max(index, 0)]?.packageSize || DEFAULT_PACKAGE_SIZE;
   if (index === -1) return { no: (history.length % size) + 1, size };
@@ -907,11 +932,11 @@ export function laterClassNumber(student, sessions, today, bookedToday, staffId 
   const step = (count) => (count.no + 1 > count.size ? { no: 1, size: count.size } : { no: count.no + 1, size: count.size });
   // With colleagues, the class booked today is this teacher's own (2026-11-26).
   const own = (s) => !staffId || classTeacherId(s, staff) === staffId;
-  const open = sessions.find((s) => s.studentId === student.id && s.date === today && s.status !== 'done' && !s.deleted && own(s));
+  const open = sessions.find((s) => s.studentId === student.id && s.date === today && s.status !== 'done' && !s.deleted && !s.clinic && own(s));
   if (open?.classNo) return step({ no: open.classNo, size: open.packageSize || termFor(student, staffId, staff).packageSize || DEFAULT_PACKAGE_SIZE });
   const history = doneSessions(sessions, student.id);
   const next = classCountFor(history, student, staffId, staff);
-  const finishedToday = history.some((s) => s.date === today && own(s));
+  const finishedToday = history.some((s) => s.date === today && !s.clinic && own(s));
   return (bookedToday || open) && !finishedToday ? step(next) : { no: next.no, size: next.size };
 }
 
@@ -1940,7 +1965,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v73';
+export const APP_VERSION = 'v75';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3448,11 +3473,13 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
   const chargeItem = (b, t) => {
     const daysLeft = dayGap(today, addDays(b.date, TRAINGE_CHARGE_DAYS));
     items.push({ kind: 'charge', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time, change: b.change,
+      ...(b.noTrainge && !b.change ? { noTrainge: true } : {}),
       traingeTime: t.time, traingeTeacherId: t.teacherId, daysLeft, charged: daysLeft < 0, key: `charge|${b.id}` });
   };
   for (const b of mine) {
     const t = b.pair;
-    if (t && b.change) { chargeItem(b, t); continue; }
+    // 不約課 but still booked in Trainge (2026-12-11 the user: 要提醒): Trainge charges it, so the class given back is lost.
+    if (t && (b.change || b.noTrainge)) { chargeItem(b, t); continue; }
     if (t) {
       const timeDiff = t.time !== b.time;
       const teacherDiff = t.teacherId !== b.teacherId;
@@ -3462,7 +3489,8 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
       }
       continue;
     }
-    if (b.change) continue;
+    // 不約課: left out of Trainge on purpose to give back a class charged too many (2026-12-11), so nothing is missing.
+    if (b.change || b.noTrainge || b.clinic) continue;
     const begun = b.date < today || (b.date === today && b.time <= now);
     if (!begun && dayGap(today, b.date) > TRAINGE_REMIND_DAYS) continue;
     items.push({ kind: 'missing', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time,
@@ -3498,6 +3526,9 @@ export function traingeItemText(item, nameOf = () => '') {
   if (item.kind === 'charge') {
     if (item.charged) return { tag: '可能已經被扣課', group: '可能已經被扣課', todo: '到 Trainge 查這堂有沒有被扣。', urgent: true };
     const tag = item.daysLeft === 0 ? '今天會被扣課' : `還剩 ${item.daysLeft} 天會被扣課`;
+    if (item.noTrainge) {
+      return { tag: `寫不約課・${tag}`, group: '寫不約課，Trainge 還有預約', todo: '到 Trainge 取消這堂預約，多扣的課才補得回來。', urgent: item.daysLeft <= TRAINGE_RED_DAYS };
+    }
     // Red (and counted as 要先處理) only when three days or fewer are left (2026-12-08 user).
     return { tag, group: '請假會被扣課', todo: '到 Trainge 取消預約。', urgent: item.daysLeft <= TRAINGE_RED_DAYS };
   }
@@ -3515,12 +3546,17 @@ export function traingeItemText(item, nameOf = () => '') {
   return { tag, group: '時間或老師不一樣', todo: '到 Trainge 改成和日曆一樣。', urgent: false };
 }
 
-/** Raw events from the cloud as bookings for reconciling: own calendars only, readable students, with the teacher. */
-export function traingeBookings(events, people) {
+/** Raw events from the cloud as bookings: own calendars only (預約診 included, marked clinic), readable students, with the teacher. */
+export function calendarBookings(events, people) {
   const nameOf = new Map((people || []).map((p) => [p.id, p.name]));
   return (events || []).filter((e) => e.calendarKind && e.calendarKind !== 'shared').flatMap((e) =>
     bookingsFromEvent(e, nameOf.get(e.teacherId) || '').filter((b) => b.student && !b.unreadable)
       .map((b) => ({ ...b, teacherId: e.teacherId || '' })));
+}
+
+/** The bookings reconciled with Trainge: 預約診 is never booked there (2026-12-11), so it is left out. */
+export function traingeBookings(events, people) {
+  return calendarBookings(events, people).filter((b) => !b.clinic);
 }
 
 /**
@@ -3724,7 +3760,11 @@ function tally(list, today, now) {
 export function weekStats({ bookings, students, monday, today, now = '23:59' }) {
   const end = addDays(monday, 7);
   const keys = bookingKeys(bookings, students);
-  const week = (bookings || []).map((b, i) => ({ b, key: keys[i] })).filter(({ b }) => b.date >= monday && b.date < end);
+  const inWeek = (bookings || []).map((b, i) => ({ b, key: keys[i] })).filter(({ b }) => b.date >= monday && b.date < end);
+  // 預約診 is listed apart (2026-12-11 the user): not in 活躍, 堂數, 請假率 or 人力.
+  const week = inWeek.filter(({ b }) => !b.clinic);
+  const clinicTally = tally(inWeek.filter(({ b }) => b.clinic), today, now);
+  const clinic = { students: clinicTally.students, classes: clinicTally.classes, later: clinicTally.later, leave: clinicTally.leave };
   const total = tally(week, today, now);
   const byTeacher = new Map();
   for (const entry of week) {
@@ -3746,7 +3786,7 @@ export function weekStats({ bookings, students, monday, today, now = '23:59' }) 
     byKind[b.kind === 'pilates' ? 'pilates' : 'strength'] += 1;
     slots[slotOf(b.time)][dayGap(monday, b.date)] += 1;
   }
-  return { monday, sunday: addDays(monday, 6), ...total, teachers, byKind, slots };
+  return { monday, sunday: addDays(monday, 6), ...total, teachers, byKind, slots, clinic };
 }
 
 /**
@@ -3764,6 +3804,8 @@ export function studentAlerts({ students, sessions, bookings, today, now = '23:5
   const keys = bookingKeys(bookings, students);
   const byStudent = new Map();
   (bookings || []).forEach((b, i) => {
+    // 預約診 is not part of a term, a leave or an absence (2026-12-11).
+    if (b.clinic) return;
     if (!byStudent.has(keys[i])) byStudent.set(keys[i], []);
     byStudent.get(keys[i]).push(b);
   });
@@ -3773,7 +3815,7 @@ export function studentAlerts({ students, sessions, bookings, today, now = '23:5
   const unrecorded = [];
   for (const student of students || []) {
     if (student.deleted || student.archived) continue;
-    const history = doneSessions(sessions || [], student.id);
+    const history = doneSessions(sessions || [], student.id).filter((s) => !s.clinic);
     const own = byStudent.get(student.id) || [];
     const attended = [...history.map((s) => s.date), ...own.filter((b) => !b.change && begun(b, today, now)).map((b) => b.date)];
     const last = attended.sort().at(-1) || '';
@@ -3849,12 +3891,12 @@ export function weekFlows({ bookings, students, sessions, monday, today, now = '
   const keys = bookingKeys(bookings, students);
   const came = new Map();
   (bookings || []).forEach((b, i) => {
-    if (b.change || !begun(b, today, now)) return;
+    if (b.change || b.clinic || !begun(b, today, now)) return;
     if (!came.has(keys[i])) came.set(keys[i], { name: b.student, dates: [] });
     came.get(keys[i]).dates.push(b.date);
   });
   for (const s of sessions || []) {
-    if (s.status !== 'done' || s.deleted || !s.date) continue;
+    if (s.status !== 'done' || s.deleted || !s.date || s.clinic) continue;
     if (!came.has(s.studentId)) came.set(s.studentId, { name: '', dates: [] });
     came.get(s.studentId).dates.push(s.date);
   }

@@ -125,6 +125,9 @@ export function loadDemo() {
   store.saveFromSync('sessions', session('demo_p1', 'demo_s4', dayOffset(-14), 'strength', pairRows(14, 27.5), { classNo: 2, packageSize: 12, pairWith: 'demo_s5' }));
   store.saveFromSync('sessions', session('demo_p2', 'demo_s5', dayOffset(-14), 'strength', pairRows(6, 12.5), { classNo: 2, packageSize: 12, pairWith: 'demo_s4' }));
   store.saveFromSync('sessions', session('demo_p3', 'demo_s4', dayOffset(-7), 'strength', pairRows(16, 30), { classNo: 3, packageSize: 12 }));
+  // 預約診 (2026-12-11): a student from the clinic calendar, recorded like a class but with no number and no Trainge.
+  store.saveFromSync('students', { id: 'demo_s7', name: '示範學員 H', aliases: [], demo: true, updatedAt: 1, goal: '術後回到日常走路', contraindications: '', nextNotes: '' });
+  store.saveFromSync('sessions', session('demo_c1', 'demo_s7', dayOffset(-7), 'strength', makeStrength(10, 8), { clinic: true }));
 
   const today = dayOffset(0);
   store.replaceEvents([
@@ -137,6 +140,7 @@ export function loadDemo() {
     { id: 'demo_e6', date: today, time: '16:00', student: '示範學員 F', kind: 'pilates', change: '病假', demo: true },
     { id: 'demo_e7#1', group: 'demo_e7', date: dayOffset(3), time: '15:00', student: '示範學員 D', kind: 'strength', demo: true },
     { id: 'demo_e7#2', group: 'demo_e7', date: dayOffset(3), time: '15:00', student: '示範學員 E', kind: 'strength', demo: true },
+    { id: 'demo_e8', date: today, time: '17:00', student: '示範學員 H', kind: 'strength', clinic: true, demo: true },
   ]);
   store.setMeta('demoLoaded', true);
 }

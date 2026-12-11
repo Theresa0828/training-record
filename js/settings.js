@@ -64,7 +64,10 @@ function connectSection() {
             loadCalendars();
           }, 'chip-btn seg-btn', { 'aria-pressed': value === kind ? 'true' : 'false' }))));
         return h('div', { class: 'cal-row' }, toggle, choose,
-          h('p', { class: 'muted small' }, kind === 'shared' ? '只讀標題開頭是你名字的課，課別看標題。' : `每一筆都是你的${kind === 'pilates' ? '皮拉提斯' : '重訓'}課，標題寫學生姓名就好，同名同姓再加生日（例：王小明 0828）。`));
+          h('p', { class: 'muted small' }, kind === 'shared' ? '只讀標題開頭是你名字的課，課別看標題。'
+            // 預約診 (2026-12-11): recorded like any class, never counted or checked with Trainge.
+            : kind === 'clinic' ? '預約診的學生照樣上課記錄，但不算第幾堂、不和 Trainge 對帳，「本週」另外列。標題寫學生姓名就好。'
+              : `每一筆都是你的${kind === 'pilates' ? '皮拉提斯' : '重訓'}課，標題寫學生姓名就好，同名同姓再加生日（例：王小明 0828）。`));
       }));
     } catch (error) {
       message.textContent = `讀取失敗：${error.message}`;

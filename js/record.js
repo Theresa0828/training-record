@@ -9,7 +9,7 @@ import {
   STATUS_DETAILS, statusDetail, statusText, lastPainRecord, painToFollow, dayPainWritten, hasPain,
   isSplit, canSplit, sideOf, sidesFor, tidySides, cellText, beforeFlags,
   makeReading, afterReadings, readingFlags, readingText, readingTime, afterDue, AFTER_FEELINGS, NO_COMPLAINT, spotsText, fillSpots,
-  warnLine, setRpes, setSetRpe, nextSetWithoutRpe, rpeText,
+  warnLine, setRpes, setSetRpe, nextSetWithoutRpe, rpeText, CLINIC_LABEL,
 } from './core.js';
 import { spotsButton, spotsSheet } from './spots.js';
 import { kindLabel } from './today.js';
@@ -56,7 +56,8 @@ export function todayPair(studentId) {
  * A student who counts each teacher separately (2026-11-25 sixth form) gets this teacher's own number and term size.
  */
 function giveClassNumber(session, student) {
-  if (session.classNo) return;
+  // 預約診 (2026-12-11): recorded like a class, but no number.
+  if (session.classNo || session.clinic) return;
   const staff = team();
   const teacher = classTeacherId(session, staff);
   const sameTeacher = (s) => classTeacherId(s, staff) === teacher;
@@ -133,6 +134,7 @@ export function openSession(studentId, kind) {
   if (partner) session.pairWith = partner.id;
   // Who taught it (2026-11-24): the record's teacher and signature, and later who may change the class.
   if (me()) session.staffId = me().id;
+  if (booking?.date === today && booking.clinic) session.clinic = true;
   giveClassNumber(session, student);
   store.save('sessions', session);
   return session;
@@ -220,7 +222,7 @@ export function recordView({ studentId, kind, sessionId }) {
   const finishButton = editing
     ? h('button', { type: 'button', class: 'btn save-upload', onclick: () => confirmUpload() })
     : button(session.status === 'done' ? '更新完成' : '完成上課', () => openFinishSheet(), '');
-  const classChip = h('button', { type: 'button', class: 'class-chip', disabled: editing, onclick: () => classNumberSheet(studentId, session, paintClassInfo) });
+  const classChip = h('button', { type: 'button', class: 'class-chip', disabled: editing, onclick: () => (session.clinic ? toast(`${CLINIC_LABEL}不算第幾堂，也不和 Trainge 對帳`) : classNumberSheet(studentId, session, paintClassInfo)) });
   const nextChip = h('button', { type: 'button', class: 'class-chip', onclick: () => nextDateSheet(studentId, paintClassInfo) });
   const guideText = h('span', { class: 'sr-only', role: 'status' });
   const addButton = h('button', { type: 'button', class: 'grid-add', 'aria-label': '加入動作', onclick: () => openPicker() }, icon('plus'), h('span', { class: 'grid-add-text' }, '加入動作'));
@@ -490,8 +492,13 @@ export function recordView({ studentId, kind, sessionId }) {
   }
 
   function paintClassInfo() {
-    classChip.replaceChildren(termRing(session.classNo, session.packageSize, false), h('span', {}, session.packageSize === 1 ? '單堂' : `${session.classNo}/${session.packageSize}`));
-    classChip.setAttribute('aria-label', `今天是${classLabel(session.classNo, session.packageSize)}，點一下修正`);
+    if (session.clinic) {
+      classChip.replaceChildren(h('span', {}, CLINIC_LABEL));
+      classChip.setAttribute('aria-label', `今天是${CLINIC_LABEL}，不算第幾堂`);
+    } else {
+      classChip.replaceChildren(termRing(session.classNo, session.packageSize, false), h('span', {}, session.packageSize === 1 ? '單堂' : `${session.classNo}/${session.packageSize}`));
+      classChip.setAttribute('aria-label', `今天是${classLabel(session.classNo, session.packageSize)}，點一下修正`);
+    }
     const text = nextDateText(store.get('students', studentId));
     // 「下次」 is its own piece so a 1:2 class on an iPad mini can leave it out and keep one line (2026-11-24).
     const word = text.match(/^下次\s?/)?.[0] || '';

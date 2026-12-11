@@ -1,6 +1,6 @@
 import { h, button, go, tab, tabBar, refreshView } from './dom.js';
 import * as store from './store.js';
-import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory, markedNameFixes, warnLine } from './core.js';
+import { dateKey, studentForEvent, bookingIsUnclear, newStudentBookings, doneSessions, planCalendarItems, PLAN_FILTERS, filterPlanItems, planCalendarWeeks, newId, classLabel, classShort, pairClassNumber, laterClassNumber, deletedForBooking, classCountFor, termFor, planStudentId, ownHistory, markedNameFixes, warnLine, CLINIC_LABEL } from './core.js';
 import { calendarsHere, currentStatus, isConnected, syncNow, waitingNow } from './sync.js';
 import { loadDemo } from './demo.js';
 import { icon, reformer } from './icons.js';
@@ -65,7 +65,9 @@ function describe(event, today) {
   const hasPlan = plan && !plan.used && plan.rows?.length;
   const content = hasPlan ? '用排好的課表' : last ? '帶入上次內容' : '還沒有紀錄';
   const history = doneSessions(store.all('sessions'), student.id).filter((s) => !(s.date === today && mine(s)));
-  const count = session?.classNo ? { no: session.classNo, size: session.packageSize } : classCountFor(history, student, me()?.id || '', team());
+  // 預約診 (2026-12-11) has no number.
+  const count = event.clinic || session?.clinic ? null
+    : session?.classNo ? { no: session.classNo, size: session.packageSize } : classCountFor(history, student, me()?.id || '', team());
   return { event, student, session, last, content, count, planned: !!hasPlan, done: session?.status === 'done', inClass: session?.status === 'draft' };
 }
 
@@ -91,7 +93,7 @@ function lessonsOf(items) {
       present,
       away,
       off: !present.length,
-      classText: count ? classLabel(count.no, count.size) : '',
+      classText: lesson.items[0].event.clinic ? CLINIC_LABEL : count ? classLabel(count.no, count.size) : '',
       done: present.length > 0 && present.every((item) => item.done),
       inClass: present.some((item) => item.inClass),
     };
@@ -130,7 +132,7 @@ function heroCard(lesson, span) {
   return h('section', { class: `hero rise ${span}` },
     h('div', { class: 'hero-top' },
       h('span', { class: 'hero-label' }, inClass ? '正在上課' : '下一堂'),
-      h('span', { class: 'hero-chip' }, kindLabel(event.kind), pair ? '・一對二' : '', classText ? `・${classText}` : '')),
+      h('span', { class: 'hero-chip' }, event.clinic ? '' : kindLabel(event.kind), pair ? '・一對二' : '', classText ? `${event.clinic && !pair ? '' : '・'}${classText}` : '')),
     h('div', { class: 'hero-main' },
       h('span', { class: 'hero-time' }, event.time),
       h('span', { class: 'hero-name' }, present.map((item, i) => [i ? h('span', { class: 'hero-pair-sep' }, ' / ') : null, item.student.name, birthdayTag(item.student)]))),
@@ -289,7 +291,7 @@ export function todayView() {
       calendar.length > 0 && planCalendar(calendar.map((item) => ({
         ...item,
         // Only the student's next class has a number yet; a later one or a day off does not.
-        count: item.state === 'need' || item.state === 'planned' ? laterCount(item, events, readable, today) : null,
+        count: !item.event.clinic && (item.state === 'need' || item.state === 'planned') ? laterCount(item, events, readable, today) : null,
       })), today)),
     tabBar('today'));
 }
@@ -340,12 +342,12 @@ function calendarChip({ student, event, count, state }) {
   return h('button', {
     type: 'button',
     class: `pc-chip is-${state}`,
-    'aria-label': `${[fullDay(event.date), event.time, student.name, student.birthday, count ? classShort(count.no, count.size) : ''].filter(Boolean).join(' ')}，${state === 'leave' ? event.change : STATE_WORDS[state]}，${plannable ? '排課表' : '看總覽'}`,
+    'aria-label': `${[fullDay(event.date), event.time, student.name, student.birthday, event.clinic ? CLINIC_LABEL : count ? classShort(count.no, count.size) : ''].filter(Boolean).join(' ')}，${state === 'leave' ? event.change : STATE_WORDS[state]}，${plannable ? '排課表' : '看總覽'}`,
     onclick: () => go(plannable ? 'plan' : 'overview', { studentId: student.id }),
   },
   h('span', { class: 'pc-time' }, event.time),
   h('span', { class: 'pc-name' }, student.name, birthdayTag(student)),
-  count && h('span', { class: 'pc-count' }, classShort(count.no, count.size)),
+  event.clinic ? h('span', { class: 'pc-count' }, CLINIC_LABEL) : count && h('span', { class: 'pc-count' }, classShort(count.no, count.size)),
   state === 'planned' && h('span', { class: 'pc-state' }, icon('check'), '已排'),
   state === 'wait' && h('span', { class: 'pc-state' }, '上完再排'),
   state === 'leave' && h('span', { class: 'pc-state' }, event.change));
@@ -398,7 +400,7 @@ function laterCount(item, events, todays, today) {
   const students = store.all('students');
   const sessions = store.all('sessions');
   const countOf = (student) => laterClassNumber(student, sessions, today,
-    todays.some((e) => !e.change && studentForEvent(students, e)?.id === student.id), me()?.id || '', team());
+    todays.some((e) => !e.change && !e.clinic && studentForEvent(students, e)?.id === student.id), me()?.id || '', team());
   const own = countOf(item.student);
   if (!item.event.group) return own;
   const partnerEvent = events.find((e) => e.group === item.event.group && e.date === item.event.date && !e.change && e !== item.event);

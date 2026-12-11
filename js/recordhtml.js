@@ -36,7 +36,8 @@ export function stampText(ms) {
  */
 export function recordFileName(session, student, editedAt = null) {
   const parts = [session.date, String(student?.name || '').trim() || '學生'];
-  if (session.classNo) parts.push(`第${session.classNo}堂`);
+  if (session.clinic) parts.push('預約診');
+  else if (session.classNo) parts.push(`第${session.classNo}堂`);
   if (editedAt) parts.push('修改', stampText(editedAt).replace(' ', '-').replace(':', ''));
   return parts.join('_').replace(UNSAFE_FILE_CHARS, '_');
 }
@@ -393,7 +394,7 @@ export function buildRecordHtml({
     ? `<ul class="problems">${a.problems.map((p) => `<li>${esc(problemText(p))}：${esc(statusLabel(p.status))}</li>`).join('')}</ul><small>${esc(dateText(a.date))} 評估</small>`
     : '';
   const profilePainText = painCell(student.pain || {});
-  const term = !session.classNo ? '' : session.packageSize === 1 ? '單堂'
+  const term = session.clinic ? '預約診（不算第幾堂）' : !session.classNo ? '' : session.packageSize === 1 ? '單堂'
     : `第 ${session.classNo} 堂${session.packageSize ? `（這一期共 ${session.packageSize} 堂）` : ''}`;
   const nextText = next?.date ? `${dateText(next.date)}${next.time ? ` ${next.time}` : ''}` : '還沒排';
   const birthday = birthdayText(student.birthday);

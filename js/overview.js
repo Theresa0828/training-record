@@ -8,7 +8,7 @@ import {
   weightTrends, volumeSeries, ONE_RM_MAX_REPS, painSeries, overallStatus, bodyCompSummary, painList, painText, setPainMap,
   latestAssessment, problemCountText, problemText, openProblems, PROBLEM_STATUS, canDeleteStudent, classTeacherId, classCountFor, countViewerId, countsSeparately,
   bpHistory, readingText, readingTime, contraText, conditionsText, noneWritten, NO_CONTRA,
-  COMMON_CONDITIONS, hasCondition, toggleCondition, conditionTerms,
+  COMMON_CONDITIONS, hasCondition, toggleCondition, conditionTerms, bookingFrom, CLINIC_LABEL,
 } from './core.js';
 import { openPainSheet, painScores } from './painsheet.js';
 import { exportPdf } from './print.js';
@@ -502,6 +502,19 @@ function problemCard(student, span) {
     : h('span', { class: 'card-empty' }, '還沒評估，點一下新增'));
 }
 
+/** In place of 第幾堂 when today's or the next class is 預約診 (2026-12-11). */
+function clinicCard(today) {
+  return h('button', {
+    type: 'button',
+    class: 'stat-card rise span-2',
+    'aria-label': `${today ? '今天' : '下一堂'}是${CLINIC_LABEL}，不算第幾堂`,
+    onclick: () => toast(`${CLINIC_LABEL}不算第幾堂，也不和 Trainge 對帳`),
+  },
+  h('span', { class: 'card-title' }, h('span', {}, today ? '今天' : '下一堂')),
+  h('span', { class: 'term-body' }, h('span', { class: 'term-side' },
+    h('b', { class: 'clinic-word' }, CLINIC_LABEL), h('span', { class: 'muted' }, '不算第幾堂'))));
+}
+
 /**
  * 第幾堂. `whose` names the teacher when each teacher counts separately. Another teacher's class today is corrected
  * by that teacher (2026-11-26: 只能改自己上的課).
@@ -787,6 +800,10 @@ export function overviewView({ studentId }) {
   const count = todaySession ? { no: todaySession.classNo, size: todaySession.packageSize }
     : classCountFor(history.filter((s) => !(s.date === today && byViewer(s))), student, viewer, staff);
   const whose = countsSeparately(student) && viewer && teachersFor(studentId).length > 1 ? staff.find((p) => p.id === viewer)?.name || '' : '';
+  // 預約診 today or next (2026-12-11): that class has no number, so the card says so instead of 第幾堂.
+  const clinicToday = store.all('sessions').find((s) => s.studentId === studentId && s.date === today && s.clinic && !s.deleted && mine(s)) || null;
+  const upcoming = bookingFrom(store.all('events'), store.all('students'), studentId, today);
+  const clinicNow = !todaySession && ((clinicToday && clinicToday.status !== 'done') || !!upcoming?.clinic);
   // Whatever this student needs next is the one big button.
   const classFirst = inClass || bookedToday || hasPlan;
   const hasStrength = history.some((session) => session.rows.some((row) => row.kind === 'strength'));
@@ -811,7 +828,7 @@ export function overviewView({ studentId }) {
       // The goal sits beside the movement problems so the two can be read against each other (2026-11-23).
       textCard(student, 'span-3', '訓練目標', null, student.goal, '還沒填寫，點一下填寫'),
       problemCard(student, 'span-3'),
-      termCard(studentId, todaySession, count, viewer, whose),
+      clinicNow ? clinicCard(!!clinicToday) : termCard(studentId, todaySession, count, viewer, whose),
       nextCard(student),
       statusCard(history, 'span-2'),
       learnedCard(history, 'span-3'),

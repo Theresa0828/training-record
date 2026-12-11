@@ -47,8 +47,8 @@ function card(span, title, ...body) {
   return h('section', { class: `card rp-card ${span}` }, title && h('h3', {}, title), ...body);
 }
 
-function goalCard(student) {
-  return card('span-2', '我們的目標', h('div', { class: 'rp-goal' },
+function goalCard(student, span = 'span-2') {
+  return card(span, '我們的目標', h('div', { class: 'rp-goal' },
     h('p', { class: student.goal ? 'rp-say' : 'rp-note' }, student.goal || '下次和老師一起訂')));
 }
 
@@ -78,6 +78,8 @@ function classGoalCard(session) {
 }
 
 function termCard(session) {
+  // 預約診 (2026-12-11) is not part of a term: no count for the student either.
+  if (session.clinic) return null;
   if (!session.classNo) return card('span-2', '這一期上到第幾堂', h('p', { class: 'rp-note' }, '老師還沒設定'));
   // A single class (單堂, 2026-12-03) has no term to count down.
   if (session.packageSize === 1) return card('span-2', '今天的課', h('p', { class: 'rp-big' }, '單堂'));
@@ -100,7 +102,7 @@ function termNextCard(session, student) {
   const time = nextTime(info);
   const week = info.date ? `星期${WEEK[new Date(`${info.date}T00:00`).getDay()]}` : '';
   return card('span-2 rp-term-next', null,
-    session.classNo
+    session.clinic ? null : session.classNo
       ? h('div', { class: 'rp-side' }, termRing(session.classNo, session.packageSize, false),
         h('div', {}, h('p', { class: 'rp-big' }, session.packageSize === 1 ? '單堂' : `第 ${session.classNo} 堂`),
           session.packageSize !== 1 && h('p', { class: 'rp-note' }, left ? `這一期還有 ${left} 堂` : '這期最後一堂')))
@@ -286,7 +288,7 @@ export function reportView({ studentId, sessionId }) {
       leave),
     h('main', { class: 'page bento rp-grid' },
       // With a summary the first row reads "what the teacher saw → so our goal"; the class count and next class share a card.
-      ...(summary ? [whyCard(student, summary), termNextCard(session, student)] : [goalCard(student), termCard(session), nextCard(student)]),
+      ...(summary ? [whyCard(student, summary), termNextCard(session, student)] : [goalCard(student, session.clinic ? 'span-4' : 'span-2'), termCard(session), nextCard(student)]),
       classGoalCard(session),
       rows.length ? exercisesCard(rows) : card('span-6', '今天做的動作', h('p', { class: 'rp-note' }, '做完第一組就會出現在這裡。')),
       painCard(session, history),

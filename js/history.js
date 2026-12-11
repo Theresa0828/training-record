@@ -8,7 +8,7 @@ import { icon } from './icons.js';
 const FLAG_NAMES = { pain: '疼痛', sleep: '睡眠', diet: '飲食', mood: '心情' };
 
 export function sessionTitle(session) {
-  return `${session.date.replaceAll('-', '/')}・${kindLabel(session.kind)}${session.classNo ? `・${classLabel(session.classNo, session.packageSize)}` : ''}`;
+  return `${session.date.replaceAll('-', '/')}・${kindLabel(session.kind)}${session.clinic ? '・預約診' : session.classNo ? `・${classLabel(session.classNo, session.packageSize)}` : ''}`;
 }
 
 /** `extra(row)` adds something under an exercise, such as its photos and videos on the overview's record. */

@@ -57,7 +57,8 @@ function sampleRaw(today) {
   if (!events.length) return null;
   const skip = new Set(['示範學員 C']);
   const bookings = events.map((e) => ({ ...e, teacherId: '' }));
-  const trainge = events.filter((e) => !skip.has(e.student)).map((e) => ({
+  // 預約診 is never booked in Trainge (2026-12-11).
+  const trainge = events.filter((e) => !skip.has(e.student) && !e.clinic).map((e) => ({
     teacherId: '', id: `T_${e.id}`, date: e.date, cancelled: false, group: false, students: [e.student],
     // 示範學員 A's later class was booked in Trainge an hour late.
     time: e.date !== today && e.student === '示範學員 A' ? '11:00' : e.time,
