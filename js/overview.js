@@ -236,6 +236,8 @@ export function editProfileSheet(student) {
     };
     // Who teaches this student (2026-11-24). An admin adds or removes a teacher with one tap, undone from the toast;
     // a teacher sees the list. Only shown once colleagues share the app.
+    // Sections that depend on how many teachers there are redraw when one is added or removed.
+    const afterTeachers = [];
     const teachersSection = () => {
       const who = me();
       if (!who || student.demo) return null;
@@ -254,10 +256,11 @@ export function editProfileSheet(student) {
         const set = (person, on) => {
           setTeacher(student.id, person.id, on);
           draw();
+          afterTeachers.forEach((redraw) => redraw());
           refreshView();
           toast(on ? `已把 ${person.name} 加進來` : `已把 ${person.name} 移出`, {
             label: '復原',
-            run: () => { setTeacher(student.id, person.id, !on); draw(); refreshView(); },
+            run: () => { setTeacher(student.id, person.id, !on); draw(); afterTeachers.forEach((redraw) => redraw()); refreshView(); },
           });
         };
         // A disabled colleague is listed only while still a teacher here, so the admin can take them off.
@@ -307,6 +310,39 @@ export function editProfileSheet(student) {
             : '不管哪位老師上課，都接著同一個號碼數。'));
       };
       draw();
+      afterTeachers.push(draw);
+      return box;
+    };
+    // Trainge 課程掛在誰名下 (2026-12-11 the user): two teachers drawing on one Trainge course booked under one of them.
+    // Only with two or more teachers; a student with one teacher is always booked under that teacher (no choice shown).
+    const traingeSection = () => {
+      if (!me() || student.demo) return null;
+      const box = h('section', { class: 'pf-teachers pf-count stack' });
+      const draw = () => {
+        const teaching = teachersFor(student.id).filter((p) => !p.disabled);
+        if (teaching.length < 2) { box.replaceChildren(); box.hidden = true; return; }
+        box.hidden = false;
+        const saved = current().traingeOwner || '';
+        const owner = teaching.some((p) => p.id === saved) ? saved : '';
+        const ownerName = teaching.find((p) => p.id === owner)?.name || '';
+        const pick = (id) => {
+          if (id === owner) return;
+          saveFields({ traingeOwner: id });
+          draw();
+        };
+        box.replaceChildren(
+          h('div', { class: 'stack-xs' },
+            h('span', { class: 'pf-label' }, 'Trainge 課程掛在誰名下'),
+            h('span', { class: 'muted small' }, '兩位老師一起用同一份 Trainge 課程扣課時，點課程在誰的名下。')),
+          h('span', { class: 'chip-seg', role: 'group', 'aria-label': 'Trainge 課程掛在誰名下' },
+            [['', '各自的名下'], ...teaching.map((p) => [p.id, p.name])].map(([id, label]) => button(label, () => pick(id),
+              'chip-btn seg-btn', { 'aria-pressed': id === owner ? 'true' : 'false' }))),
+          h('p', { class: 'muted small', role: 'status' }, owner
+            ? `不管哪位老師上課，Trainge 都約在${ownerName}名下，扣課提醒照這樣對。`
+            : '每位老師上課時，Trainge 約在自己的名下。'));
+      };
+      draw();
+      afterTeachers.push(draw);
       return box;
     };
     // The admin's way into the access log for this student (2026-11-25).
@@ -368,6 +404,7 @@ export function editProfileSheet(student) {
         }, 'list-item'))),
       teachersSection(),
       countSection(),
+      traingeSection(),
       logSection(),
       archiveSection(),
       // Once colleagues share the app only an admin deletes a student; a teacher archives instead. It can be undone

@@ -1286,7 +1286,7 @@ const CONFLICT_TEXT = '和別人同時改了';
 
 // Which part of the student details a field is (2026-11-26: App 記下誰改了什麼). Unlisted fields are bookkeeping.
 const FIELD_PARTS = {
-  name: '姓名', aliases: '日曆其他寫法', birthday: '生日', job: '生活與運動', sports: '生活與運動', dailyNeeds: '生活與運動',
+  name: '姓名', aliases: '日曆其他寫法', traingeOwner: 'Trainge 課程掛在誰名下', birthday: '生日', job: '生活與運動', sports: '生活與運動', dailyNeeds: '生活與運動',
   contraindications: '疼痛與禁忌', pain: '疼痛與禁忌', conditions: '病史、慢性病', goal: '訓練目標', nextNotes: '下次要注意', assessments: '動作問題',
   bodyComp: '身體組成', packageSize: '第幾堂', classStart: '第幾堂', classCount: '第幾堂', nextClassDate: '下次上課',
   nextClassTime: '下次上課', archived: '封存', afterBp: '運動後要量血壓',
@@ -1604,6 +1604,35 @@ export function makesRecordFor(session, staff, me) {
 /** The ids of the colleagues teaching a student, in the order they were added. */
 export function teachersOf(options, studentId) {
   return options.filter((o) => o.type === 'assign' && !o.deleted && o.studentId === studentId).map((o) => o.staffId);
+}
+
+/**
+ * Trainge 課程掛在哪位老師名下 (2026-12-11 the user): a student taught by two teachers may be booked in Trainge under one
+ * of them for every class (a course both teachers draw on). Set only for students with two or more teachers; with one
+ * teacher, Trainge is always that teacher. Returns the owner's id, or '' when each teacher books under their own name.
+ */
+export function traingeOwnerOf(student, teacherIds) {
+  const owner = student?.traingeOwner || '';
+  const ids = teacherIds || [];
+  return owner && ids.length >= 2 && ids.includes(owner) ? owner : '';
+}
+
+/**
+ * Bookings of a shared-course student carry traingeAs: the teacher whose Trainge name the class is booked under.
+ * A disabled colleague counts neither as a teacher nor as the owner, the same as the cloud (Code.gs traingeShared_).
+ */
+export function withTraingeOwners(bookings, students, options) {
+  const disabled = new Set(staffList(options || []).filter((p) => p.disabled).map((p) => p.id));
+  const byName = new Map();
+  for (const s of students || []) {
+    if (!s || s.deleted || !s.traingeOwner) continue;
+    const owner = traingeOwnerOf(s, teachersOf(options || [], s.id).filter((id) => !disabled.has(id)));
+    if (owner) for (const n of [s.name, ...(s.aliases || [])]) if (n) byName.set(n, owner);
+  }
+  return (bookings || []).map((b) => {
+    const owner = byName.get(b.student);
+    return owner && owner !== b.teacherId ? { ...b, traingeAs: owner } : b;
+  });
 }
 
 /**
@@ -1965,7 +1994,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v75';
+export const APP_VERSION = 'v76';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3434,7 +3463,8 @@ function dayGap(from, to) {
  * - moved: the same student the same day, at another time or with another teacher (timeDiff, teacherDiff).
  */
 export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00:00' }) {
-  const slot = (s) => `${s.teacherId}|${s.date}|${s.time}`;
+  // A shared course (2026-12-11) is booked in Trainge under its owner (traingeAs), whoever teaches the class.
+  const slot = (s) => `${s.traingeAs || s.teacherId}|${s.date}|${s.time}`;
   const mine = bookings.filter((b) => b && b.student && b.date && b.time).map((b) => ({ ...b, pair: null }));
   const seats = [];
   for (const t of trainge) {
@@ -3482,7 +3512,7 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
     if (t && (b.change || b.noTrainge)) { chargeItem(b, t); continue; }
     if (t) {
       const timeDiff = t.time !== b.time;
-      const teacherDiff = t.teacherId !== b.teacherId;
+      const teacherDiff = t.teacherId !== (b.traingeAs || b.teacherId);
       if (timeDiff || teacherDiff) {
         items.push({ kind: 'moved', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time,
           traingeTime: t.time, traingeTeacherId: t.teacherId, timeDiff, teacherDiff, key: `moved|${b.id}` });
@@ -3570,8 +3600,9 @@ export function traingeEvents(events, staff, fixed = null) {
   for (const e of events || []) {
     const parsed = parseTraingeTitle(e.title);
     if (parsed.group) continue;
-    const teacherId = fixed !== null ? fixed : traingeTeacherId(parsed.teacher, staff);
-    if (fixed === null && !teacherId && parsed.teacher) unknown.add(parsed.teacher);
+    // `owner`: the cloud sent a shared course's booking under its owner (2026-12-11), not the teacher asking.
+    const teacherId = e.owner || (fixed !== null ? fixed : traingeTeacherId(parsed.teacher, staff));
+    if (fixed === null && !e.owner && !teacherId && parsed.teacher) unknown.add(parsed.teacher);
     list.push({ id: e.id, date: e.date, time: e.time, cancelled: parsed.cancelled, group: false, students: parsed.students, teacherId });
   }
   return { list: list.filter((t) => fixed !== null || t.teacherId), unknown: [...unknown].sort() };
@@ -3595,7 +3626,7 @@ export function traingeSkipped(people, unreadable) {
 
 export function traingeUnmatchedTeachers(bookings, trainge) {
   const seen = new Set((trainge || []).map((t) => t.teacherId).filter(Boolean));
-  return [...new Set((bookings || []).map((b) => b.teacherId).filter((id) => !seen.has(id)))];
+  return [...new Set((bookings || []).map((b) => b.traingeAs || b.teacherId).filter((id) => !seen.has(id)))];
 }
 
 /*

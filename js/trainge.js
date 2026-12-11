@@ -8,7 +8,7 @@ import * as store from './store.js';
 import { call, isConnected, calendarsHere, connection } from './sync.js';
 import { team, me } from './team.js';
 import {
-  dateKey, addDays, dateWithWeek, reconcileTrainge, traingeBookings, traingeEvents, traingeUnmatchedTeachers,
+  dateKey, addDays, dateWithWeek, reconcileTrainge, traingeBookings, withTraingeOwners, traingeEvents, traingeUnmatchedTeachers,
   traingeNames, traingeItemText, traingeSkipped, TRAINGE_CHARGE_DAYS,
 } from './core.js';
 
@@ -86,13 +86,15 @@ export function traingeView() {
   // A teacher with no calendar chosen, or one that could not be read, waits: every Trainge booking would look wrong.
   const skipped = traingeSkipped(people, raw.unreadable);
   const skip = new Set(skipped.map((s) => s.id));
-  const bookings = traingeBookings(raw.bookings, people).filter((b) => !skip.has(b.teacherId));
+  // Bookings by another teacher of a shared-course student come only for that student (Code.gs traingeShared_).
+  const bookings = withTraingeOwners(traingeBookings(raw.bookings, people), store.all('students'), store.all('options'))
+    .filter((b) => !skip.has(b.teacherId));
   const fixed = raw.all ? null : (who?.id || '');
   const events = traingeEvents(raw.trainge, staff, fixed);
   const list = events.list.filter((t) => !skip.has(t.teacherId));
   const unknown = events.unknown;
   const unmatched = raw.found ? traingeUnmatchedTeachers(bookings, list) : [];
-  const items = raw.found ? reconcileTrainge({ bookings: bookings.filter((b) => !unmatched.includes(b.teacherId)), trainge: list, today, now }) : [];
+  const items = raw.found ? reconcileTrainge({ bookings: bookings.filter((b) => !unmatched.includes(b.traingeAs || b.teacherId)), trainge: list, today, now }) : [];
   const myId = who?.id || '';
   return {
     all: !!raw.all, found: !!raw.found, items, error: state.error, nameOf, unknown, unmatched, skipped,
