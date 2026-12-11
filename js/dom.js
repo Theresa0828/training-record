@@ -153,6 +153,7 @@ export function currentView() {
 /** Slides up a panel over the current view. Returns a function that closes it. */
 export function openSheet(title, build, { wide = false, onClose = null } = {}) {
   const root = document.getElementById('sheet-root');
+  syncViewport();
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -325,6 +326,9 @@ export function installPenHint() {
   });
 }
 
+/** Re-reads the screen size before a sheet opens (set by installKeyboardLift). */
+let syncViewport = () => {};
+
 export function installKeyboardLift() {
   const viewport = window.visualViewport;
   if (!viewport) return;
@@ -355,13 +359,18 @@ export function installKeyboardLift() {
     const zoomed = (viewport.scale || 1) > 1.01;
     const covered = zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
     root.setProperty('--keyboard', `${covered}px`);
-    root.setProperty('--vv-top', `${Math.max(0, Math.round(viewport.offsetTop))}px`);
-    root.setProperty('--vv-height', `${Math.round(viewport.height)}px`);
+    // 上課時動作的「過去紀錄」被切一半 (2026-12-11): iPad Chrome can report a short visual viewport after the keyboard
+    // has gone, and a sheet sized from it showed only its top. The keyboard is only up while someone types, so without a
+    // focused field (or while zoomed) a sheet always gets the whole screen.
+    const typing = !zoomed && document.activeElement?.matches?.(TYPED);
+    root.setProperty('--vv-top', `${typing ? Math.max(0, Math.round(viewport.offsetTop)) : 0}px`);
+    root.setProperty('--vv-height', typing ? `${Math.round(viewport.height)}px` : '100%');
     // iPad leaves the whole page pushed up after the keyboard closes; put it back.
     if (!covered && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0);
     if (covered && covered !== lastCovered) requestAnimationFrame(() => revealField(document.activeElement, viewport));
     lastCovered = covered;
   };
+  syncViewport = update;
   document.addEventListener('focusin', (e) => {
     if (!e.target?.matches?.(TYPED)) return;
     // The keyboard takes a moment to slide up, and Chrome on iPad does not always report it at once.

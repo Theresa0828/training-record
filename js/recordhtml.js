@@ -5,7 +5,7 @@
 import {
   painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
-  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml, rpeText,
+  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml, rpeText, isTimed,
 } from './core.js';
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/g;
@@ -133,7 +133,7 @@ function setsHtml(row) {
   const one = (side) => {
     const load = setLoad(row, side);
     const unit = row.kind !== 'pilates' && /^\d+(\.\d+)?$/.test(load) ? ' kg' : '';
-    return `${load}${unit} × ${side.reps ?? ''}`;
+    return `${load}${unit} × ${side.reps ?? ''}${isTimed(row) ? ' 秒' : ''}`;
   };
   // 單側動作左右不一樣 (2026-12-04): 左Ⓛ 8 kg × 10／右Ⓡ 6 kg × 6, still one set; L and R circled (v62).
   return done.map((set) => `<span class="set">${isSplit(set) ? `${sideMarkHtml('L')} ${esc(one(set))}／${sideMarkHtml('R')} ${esc(one(set.right))}` : esc(one(set))}</span>`).join('、');

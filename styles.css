@@ -1875,3 +1875,8 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 /* 病史 chips under the field (v71): 沒有病史 first, then the common conditions. */
 .pf-chips { margin-top: 2px; }
 .pf-chips .chip-btn { min-height: 40px; }
+
+/* 次數｜秒數 (2026-12-11): any exercise can count seconds; the switch takes the place of the box's name. */
+.unit-switch { display: inline-flex; gap: 2px; padding: 2px; margin: -6px 0; border-radius: 12px; background: var(--soft); }
+.unit-switch-btn { min-height: 40px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 16px; font-weight: 400; cursor: pointer; touch-action: manipulation; }
+.unit-switch-btn[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: 0 1px 2px rgba(54, 49, 31, .12); }

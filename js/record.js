@@ -8,7 +8,7 @@ import {
   bookingFrom, partnerFor, pairClassNumber, planForPartner, rowsFromSession, classTeacherId, classCountFor, termFor, termFields, ownHistory, planIdFor,
   STATUS_DETAILS, statusDetail, statusText, lastPainRecord, painToFollow, dayPainWritten, hasPain,
   isSplit, canSplit, sideOf, sidesFor, tidySides, cellText, beforeFlags,
-  makeReading, afterReadings, readingFlags, readingText, readingTime, afterDue, AFTER_FEELINGS, NO_COMPLAINT, spotsText, fillSpots,
+  makeReading, afterReadings, readingFlags, readingText, readingTime, afterDue, AFTER_FEELINGS, NO_COMPLAINT, spotsText, fillSpots, isTimed, repsUnit, repsLabel, setTimed,
   warnLine, setRpes, setSetRpe, nextSetWithoutRpe, rpeText, CLINIC_LABEL,
 } from './core.js';
 import { spotsButton, spotsSheet } from './spots.js';
@@ -106,7 +106,7 @@ export function openSession(studentId, kind) {
     rows = planForPartner(theirs ? rowsFromSession(theirs) : startingRows(store.get('plans', myPlanId(partner.id)), partnerHistory), history).rows;
   }
   // 器材格數 (2026-12-06): where each machine was set last time, whichever teacher wrote it.
-  fillSpots(rows, doneSessions(store.all('sessions'), studentId));
+  fillSpots(rows, doneSessions(store.all('sessions'), studentId), store.all('sessions'));
   const session = {
     id: newId('ses'),
     studentId,
@@ -578,8 +578,8 @@ export function recordView({ studentId, kind, sessionId }) {
     a.replaceChildren(...(text.split ? [h('small', { class: 'cell-side', 'aria-hidden': 'true' }, sideMark('L', false), sideMark('R', false))] : []), text.load);
     b.textContent = text.reps;
     const said = text.split
-      ? `左邊 ${setLoad(row, set)} ${set.reps} 下，右邊 ${setLoad(row, set.right)} ${set.right.reps} 下`
-      : `${text.load} ${text.reps} 下`;
+      ? `左邊 ${setLoad(row, set)} ${set.reps} ${repsUnit(row)}，右邊 ${setLoad(row, set.right)} ${set.right.reps} ${repsUnit(row)}`
+      : `${text.load} ${set.reps} ${repsUnit(row)}`;
     cell.setAttribute('aria-label', `${row.name} 第${SET_NAMES[s]}組 ${said}${set.done ? ' 已完成' : ''}`);
   }
 
@@ -769,6 +769,15 @@ export function recordView({ studentId, kind, sessionId }) {
       name: row.name,
       label,
       sides,
+      // Seconds for any exercise (2026-12-11): the 次數 box switches to 秒數 and steps by 5 and 10.
+      unitSwitch: field === 'reps' ? {
+        timed: isTimed(row),
+        onPick: (timed) => {
+          mutate(() => setTimed(row, timed));
+          for (let s = 0; s < MAX_SETS; s++) paintCell(selected.row, s);
+          renderPanel();
+        },
+      } : null,
       iconName: field === 'weight' ? 'dumbbell' : 'repeat',
       value,
       text: bodyweight ? '自體' : String(value),
@@ -893,7 +902,7 @@ export function recordView({ studentId, kind, sessionId }) {
       set && spotsButton(row, () => openSpots(selected.row), 'panel-spot'),
       set && h('div', { class: 'param-grid' },
         row.kind === 'strength' && row.equipment !== BAND && stepper('重量', 'weight', [1, 2], 'kg'),
-        stepper('次數', 'reps', [1, 2])),
+        stepper(repsLabel(row), 'reps', isTimed(row) ? [5, 10] : [1, 2], isTimed(row) ? '秒' : '')),
       // The one main button and the smaller ones share a row.
       set && h('div', { class: 'panel-do' },
         !set.done && h('button', {
@@ -1109,7 +1118,7 @@ export function recordView({ studentId, kind, sessionId }) {
   function openPicker() {
     openSheet('加入動作', (close) => exercisePicker(session.kind, (exercise) => {
       close();
-      mutate(() => session.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId))[0]));
+      mutate(() => session.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId), store.all('sessions'))[0]));
       selected = { row: session.rows.length - 1, set: 0 };
       mode = 'set';
       buildGrid();

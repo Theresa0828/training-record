@@ -1,7 +1,7 @@
 // Lays sessions out like the MRE005 paper form: three classes a page, eight rows, five sets.
 import { toast } from './dom.js';
 import * as store from './store.js';
-import { MAX_SETS, painNoteText, painText, rowDetails, setLoad, isSplit } from './core.js';
+import { MAX_SETS, painNoteText, painText, rowDetails, setLoad, isSplit, isTimed } from './core.js';
 import { call, isConnected } from './sync.js';
 import { classTeacher, me } from './team.js';
 
@@ -29,7 +29,8 @@ function rowsHtml(session) {
       const pair = (l, r) => (!shown ? '' : !isSplit(set) || String(l) === String(r) ? escapeHtml(l)
         : `<i class="mk">L</i>${escapeHtml(l)}/<i class="mk">R</i>${escapeHtml(r)}`);
       const first = shown ? pair(setLoad(row, set), isSplit(set) ? setLoad(row, set.right) : '') : '';
-      const reps = shown ? pair(set.reps, set.right?.reps) : '';
+      // A timed row writes 秒 after the number (2026-12-11).
+      const reps = shown ? `${pair(set.reps, set.right?.reps)}${isTimed(row) ? '秒' : ''}` : '';
       html += `<td class="sub">${first}</td><td class="sub">${reps}</td>`;
     }
     if (i === 0) html += `<td class="note" rowspan="${count}">${noteHtml(session)}</td>`;

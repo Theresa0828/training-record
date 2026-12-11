@@ -24,7 +24,9 @@ const shortDate = (date) => date.slice(5).replace('-', '/');
 export function trendChart(name, points, available = Math.min(window.innerWidth, 760) - 64, metric = 'weight') {
   // A bodyweight exercise has no weight to follow, so its chart follows the reps.
   const byReps = metric === 'weight' && points.every((p) => !p.weight);
-  const unit = byReps ? '下' : 'kg';
+  // A timed exercise counts seconds (2026-12-11).
+  const repWord = points.some((p) => p.timed) ? '秒' : '下';
+  const unit = byReps ? repWord : 'kg';
   const of = (p) => (metric === 'e1rm' ? p.e1rm : byReps ? p.reps : p.weight);
   // 單側動作左右不一樣 (2026-12-04): once the sides were written apart, each side has its own line.
   const sided = points.some((p) => p.split && p.left && p.right);
@@ -33,7 +35,7 @@ export function trendChart(name, points, available = Math.min(window.innerWidth,
   const value = (p, key = '') => of(pick(p, key));
   const one = (p) => (metric === 'e1rm'
     ? `推估 ${p.e1rm} kg（從 ${p.e1rmSet} 推算）`
-    : byReps ? `${p.reps} 下` : `${p.weight} kg × ${p.reps} 下`);
+    : byReps ? `${p.reps} ${repWord}` : `${p.weight} kg × ${p.reps} ${repWord}`);
   const describe = (p) => `${shortDate(p.date)}：${sided ? lines.map((line) => `${line.word} ${one(p[line.key])}`).join('・') : one(p)}`;
   const first = points[0];
   const last = points[points.length - 1];

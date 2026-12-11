@@ -19,7 +19,7 @@ export function sidesNode(parts) {
  * steps: the step sizes on each side, smallest first, e.g. [1, 2] gives −2 −1 value +1 +2.
  * onTap, when given, lets the value be typed directly.
  */
-export function paramTile({ name = '', label, iconName, value, text = String(value), unit = '', steps, onStep, onTap, min, max, bump = false, className = '', sides = null }) {
+export function paramTile({ name = '', label, iconName, value, text = String(value), unit = '', steps, onStep, onTap, min, max, bump = false, className = '', sides = null, unitSwitch = null }) {
   const stepButton = (delta) => h('button', {
     type: 'button',
     class: `btn param-step ${delta < 0 ? 'is-minus' : 'is-plus'}`,
@@ -40,7 +40,18 @@ export function paramTile({ name = '', label, iconName, value, text = String(val
     ? h('button', { type: 'button', class: `param-value value-tap${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${spoken}，點一下直接輸入`.trim(), onclick: onTap }, ...shown)
     : h('span', { class: `param-value${bump ? ' bump' : ''}`, 'aria-label': `${name} ${label} ${spoken}`.trim() }, ...shown);
   return h('div', { class: `param ${className}`.trim(), role: 'group', 'aria-label': label },
-    h('div', { class: 'param-head' }, icon(iconName), h('span', {}, label),
+    h('div', { class: 'param-head' }, icon(iconName),
+      // 次數｜秒數 in place of the name (2026-12-11): any exercise can count seconds; the picked one is the box's name.
+      unitSwitch
+        ? h('span', { class: 'unit-switch', role: 'group', 'aria-label': `${name} 記次數或秒數`.trim() },
+          [['次數', false], ['秒數', true]].map(([word, timed]) => h('button', {
+            type: 'button',
+            class: 'unit-switch-btn',
+            'aria-pressed': unitSwitch.timed === timed ? 'true' : 'false',
+            'aria-label': unitSwitch.timed === timed ? `${name} 現在記${word}`.trim() : `${name} 改記${word}`.trim(),
+            onclick: () => { if (unitSwitch.timed !== timed) unitSwitch.onPick(timed); },
+          }, word)))
+        : h('span', {}, label),
       sides && h('span', { class: 'side-pick', role: 'group', 'aria-label': `${label}分左右` },
         ['L', 'R'].map((key) => h('button', {
           type: 'button',

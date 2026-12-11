@@ -645,14 +645,65 @@ export function lastSpots(history, exerciseId) {
   return null;
 }
 
-/** Gives every row without spots the last ones written for its exercise. */
-export function fillSpots(rows, history) {
+/**
+ * Gives every row without spots the last ones written for its exercise. A row that has never been set to 次數 or 秒數
+ * takes that too: this student's last time first, then the last time anyone did the exercise (others, any order).
+ */
+export function fillSpots(rows, history, others = []) {
   for (const row of rows || []) {
+    if (!('timed' in row)) {
+      const timed = lastTimed(history, row.exerciseId) ?? lastTimedAnywhere(others, row.exerciseId);
+      if (timed) row.timed = true;
+    }
     if (rowSpots(row).length) continue;
     const spots = lastSpots(history, row.exerciseId);
     if (spots) row.spots = spots;
   }
   return rows;
+}
+
+// 動作可以記秒數 (2026-12-11 一位老師回報「棒式要記秒數」，使用者：不限棒式): row.timed means every set's reps are
+// seconds. Any exercise can be switched in class or when planning; the next class starts the way it was last done.
+// timed: false is kept once a teacher switches back, so an old timed class never switches the row again.
+// An iPad still on an older version shows the number as 次數 and keeps row.timed as it is.
+export function isTimed(row) {
+  return row?.timed === true;
+}
+
+/** 秒 for a timed row, 下 otherwise. */
+export function repsUnit(row) {
+  return isTimed(row) ? '秒' : '下';
+}
+
+/** 秒數 or 次數, the name of the box. */
+export function repsLabel(row) {
+  return isTimed(row) ? '秒數' : '次數';
+}
+
+/** Switches a row between 次數 and 秒數; the numbers stay as they are. */
+export function setTimed(row, on) {
+  row.timed = !!on;
+  return row;
+}
+
+/** Whether this exercise was timed the last time in these classes (newest first); null when it was never done. */
+export function lastTimed(history, exerciseId) {
+  for (const session of history || []) {
+    const row = (session.rows || []).find((r) => r.exerciseId === exerciseId);
+    if (row) return isTimed(row);
+  }
+  return null;
+}
+
+/** lastTimed over classes in any order: the newest class with the exercise decides. */
+export function lastTimedAnywhere(sessions, exerciseId) {
+  let newest = null;
+  for (const session of sessions || []) {
+    if (session.deleted) continue;
+    const row = (session.rows || []).find((r) => r.exerciseId === exerciseId);
+    if (row && (!newest || String(session.date) > String(newest.date))) newest = { date: session.date, timed: isTimed(row) };
+  }
+  return newest ? newest.timed : null;
 }
 
 /** Names to offer: the usual ones, then the teachers' own as found in the classes, most used first. */
@@ -819,6 +870,8 @@ export function rowsFromSession(session) {
     ...(row.planNote ? { planNote: row.planNote } : {}),
     // Where the machine was set goes on too, so the next class starts from it (器材格數, 2026-12-06).
     ...(rowSpots(row).length ? { spots: rowSpots(row).map((spot) => ({ name: spot.name, value: spot.value })) } : {}),
+    // 次數 or 秒數 goes on as it was (2026-12-11).
+    ...('timed' in row ? { timed: isTimed(row) } : {}),
   }));
 }
 
@@ -841,6 +894,8 @@ export function suggestProgression(exerciseId, history, step = 2) {
   if (rows.length < 2) return null;
   const [latest, previous] = rows;
   if (latest.kind !== 'strength') return null;
+  // Holding longer says nothing about lifting more (2026-12-11).
+  if (isTimed(latest) || isTimed(previous)) return null;
   // A band has no weight, and a dumbbell's weight says nothing about a barbell's.
   if (latest.equipment === BAND || previous.equipment === BAND) return null;
   if (latest.equipment && previous.equipment && latest.equipment !== previous.equipment) return null;
@@ -1994,7 +2049,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v76';
+export const APP_VERSION = 'v77';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2273,7 +2328,8 @@ export function estimateOneRm(weight, reps) {
 export function sessionVolume(session) {
   let total = 0;
   for (const row of session.rows || []) {
-    if (row.kind !== 'strength' || row.equipment === BAND) continue;
+    // Seconds times kilograms is no training volume (2026-12-11).
+    if (row.kind !== 'strength' || row.equipment === BAND || isTimed(row)) continue;
     for (const set of row.sets || []) {
       if (!set.done) continue;
       // A split set counts the average of its two sides, so writing the sides apart does not double the volume.
@@ -2294,10 +2350,10 @@ export function volumeSeries(history, limit = 12) {
 }
 
 /** The heaviest weight, most reps and best estimate among some sets (or sides of sets). */
-function trendSummary(sets) {
-  // The set the estimate came from, so the chart can say which one it was.
+function trendSummary(sets, timed = false) {
+  // The set the estimate came from, so the chart can say which one it was. Seconds give no estimate.
   const best = sets.reduce((top, s) => (estimateOneRm(s.weight, s.reps) > estimateOneRm(top.weight, top.reps) ? s : top), sets[0]);
-  const e1rm = estimateOneRm(best.weight, best.reps);
+  const e1rm = timed ? 0 : estimateOneRm(best.weight, best.reps);
   return {
     weight: Math.max(...sets.map((s) => s.weight)),
     reps: Math.max(...sets.map((s) => s.reps)),
@@ -2310,22 +2366,26 @@ function trendSummary(sets) {
 export function exerciseTrend(exerciseId, history, limit = 8) {
   const points = [];
   let equipment = '';
+  let timed = null;
   for (const session of history) {
     const row = session.rows.find((r) => r.exerciseId === exerciseId);
     if (!row || row.equipment === BAND) continue;
     // One line follows one kind of equipment: the most recent one. Classes with none noted still count.
     if (equipment && row.equipment && row.equipment !== equipment) continue;
+    // Seconds and reps are never on one line: the line follows the way it was done most recently (2026-12-11).
+    if (timed !== null && isTimed(row) !== timed) continue;
     equipment = equipment || row.equipment || '';
     const done = row.sets.filter((s) => s.done);
     if (done.length) {
-      const point = { date: session.date, ...trendSummary(done.flatMap(doneSides)) };
+      timed = isTimed(row);
+      const point = { date: session.date, ...trendSummary(done.flatMap(doneSides), timed), ...(timed ? { timed: true } : {}) };
       // Sides written apart: each side gets its own line too (2026-12-04). An ordinary set counts for both sides.
       if (done.some(isSplit)) {
         point.split = true;
-        point.left = trendSummary(done.map((s) => sideOf(s, 'L')));
-        point.right = trendSummary(done.map((s) => sideOf(s, 'R')));
+        point.left = trendSummary(done.map((s) => sideOf(s, 'L')), timed);
+        point.right = trendSummary(done.map((s) => sideOf(s, 'R')), timed);
       } else {
-        const both = trendSummary(done);
+        const both = trendSummary(done, timed);
         point.left = both;
         point.right = both;
       }
@@ -2467,13 +2527,14 @@ export function painShort(row) {
 export function setText(row, set) {
   const parts = setSideParts(row, set);
   if (parts) return parts.map(([side, text]) => `${side === 'R' ? '右' : '左'} ${text}`).join('・');
-  return `${setLoad(row, set)}×${set.reps}`;
+  return `${setLoad(row, set)}×${set.reps}${isTimed(row) ? '秒' : ''}`;
 }
 
 /** A split set's two sides for a page that draws the circled L and R: [['L', '8×10'], ['R', '6×6']]; null otherwise. */
 export function setSideParts(row, set) {
   if (!isSplit(set)) return null;
-  return [['L', `${setLoad(row, set)}×${set.reps}`], ['R', `${setLoad(row, set.right)}×${set.right.reps}`]];
+  const sec = isTimed(row) ? '秒' : '';
+  return [['L', `${setLoad(row, set)}×${set.reps}${sec}`], ['R', `${setLoad(row, set.right)}×${set.right.reps}${sec}`]];
 }
 
 /**
@@ -2482,11 +2543,12 @@ export function setSideParts(row, set) {
  */
 export function cellText(row, set, useActual = true) {
   const reps = (side) => String(useActual ? side.reps : side.planReps);
-  if (!isSplit(set)) return { load: setLoad(row, set, useActual), reps: reps(set), split: false };
+  // A timed row says 秒 in the cell (30秒), so it never reads as 30 reps.
+  if (!isSplit(set)) return { load: setLoad(row, set, useActual), reps: `${reps(set)}${isTimed(row) ? '秒' : ''}`, split: false };
   const pair = (a, b) => (a === b ? a : `${a}/${b}`);
   return {
     load: pair(setLoad(row, set, useActual), setLoad(row, set.right, useActual)),
-    reps: pair(reps(set), reps(set.right)),
+    reps: `${pair(reps(set), reps(set.right))}${isTimed(row) ? '秒' : ''}`,
     split: true,
   };
 }
@@ -2639,6 +2701,7 @@ export function swapRow(rows, index, exercise, history = []) {
   fresh.band = past?.band || '';
   const spots = lastSpots(history, exercise.id);
   if (spots) fresh.spots = spots;
+  if (lastTimed(history, exercise.id)) fresh.timed = true;
   fresh.replacedFrom = { id: row.exerciseId, name: row.name };
   if (!done) {
     rows.splice(index, 1, fresh);
@@ -2932,10 +2995,10 @@ function heaviest(row) {
   return weights.length ? Math.max(...weights) : 0;
 }
 
-/** 10 下, or 8–10 下 when the sets differ. */
-function repsRange(sets) {
+/** 10 下, or 8–10 下 when the sets differ; 30 秒 for a timed row. */
+function repsRange(sets, unit = '下') {
   const reps = [...new Set(sets.map((s) => s.reps).filter(Boolean))].sort((a, b) => a - b);
-  return reps.length ? (reps.length === 1 ? `${reps[0]} 下` : `${reps[0]}–${reps.at(-1)} 下`) : '';
+  return reps.length ? (reps.length === 1 ? `${reps[0]} ${unit}` : `${reps[0]}–${reps.at(-1)} ${unit}`) : '';
 }
 
 /**
@@ -2954,7 +3017,7 @@ export function sidesParts(row) {
   const side = (key) => {
     const sets = done.map((s) => sideOf(s, key));
     const weights = sets.map((s) => s.weight).filter((w) => w > 0);
-    return { weight: weights.length ? Math.max(...weights) : 0, reps: repsRange(sets) };
+    return { weight: weights.length ? Math.max(...weights) : 0, reps: repsRange(sets, repsUnit(row)) };
   };
   const left = side('L');
   const right = side('R');
@@ -2996,7 +3059,7 @@ export function reportRows(session, history, find = () => null) {
       equipment: row.kind === 'pilates' ? (exercise?.group || '') : (row.equipment || ''),
       region: layRegion(group),
       amount,
-      reps: repsRange(done),
+      reps: repsRange(done, repsUnit(row)),
       sides: sidesText(row),
       sideParts: sidesParts(row),
       sets: done.length,

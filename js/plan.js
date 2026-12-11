@@ -6,7 +6,7 @@ import * as store from './store.js';
 import {
   MAX_SETS, doneSessions, rowsFromSession, makeRow, makeSet, suggestProgression, applySuggestion, swapRow, commonSprings, moveRow, BAND,
   springKind, springForApparatus, patternCounts, dateKey, addDays, dateWithWeek, bookingFrom, partnerFor, planForPartner, ownHistory,
-  fillSpots, DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
+  fillSpots, isTimed, repsUnit, repsLabel, setTimed, DEFAULT_PROPS, DEFAULT_TAGS, chooserOptions, noteHasTag, toggleNoteTag, newId, latestAssessment, problemText, PROBLEM_STATUS, startingRows,
   isSplit, canSplit, sideOf, sidesFor, tidySides,
   warnLine,
 } from './core.js';
@@ -90,11 +90,11 @@ function loadPlan(studentId, history) {
     const copy = JSON.parse(JSON.stringify(saved));
     // startingRows also writes an old Reformer bar the new way.
     copy.rows = copy.rows?.length ? startingRows(copy, []) : fromHistory();
-    fillSpots(copy.rows, doneSessions(store.all('sessions'), studentId));
+    fillSpots(copy.rows, doneSessions(store.all('sessions'), studentId), store.all('sessions'));
     return copy;
   }
   // Where each machine was set last time shows here too, as class will start from it (器材格數, 2026-12-06).
-  return { id: myPlanId(studentId), ...planOwner(studentId), rows: fillSpots(fromHistory(), doneSessions(store.all('sessions'), studentId)), used: false };
+  return { id: myPlanId(studentId), ...planOwner(studentId), rows: fillSpots(fromHistory(), doneSessions(store.all('sessions'), studentId), store.all('sessions')), used: false };
 }
 
 export function planView({ studentId }) {
@@ -202,12 +202,15 @@ export function planView({ studentId }) {
     const side = pickedSide(row, 'reps');
     const first = row.sets[0] && sideOf(row.sets[0], side === 'R' ? 'R' : 'L');
     const reps = first?.reps ?? 0;
+    const timed = isTimed(row);
     return paramTile({
-      name: row.name, label: '次數', iconName: 'repeat', value: reps, unit: '下',
-      steps: [1], min: 0,
+      name: row.name, label: repsLabel(row), iconName: 'repeat', value: reps, unit: repsUnit(row),
+      steps: [timed ? 5 : 1], min: 0,
       sides: sidesOfBox(row, 'reps', (v) => String(v ?? 0)),
+      // Seconds for any exercise (2026-12-11), switched here like in class.
+      unitSwitch: { timed, onPick: (next) => change(() => setTimed(row, next)) },
       onStep: (delta) => adjust(row, 'reps', delta),
-      onTap: () => typeValue(row, 'reps', '次數', ''),
+      onTap: () => typeValue(row, 'reps', repsLabel(row), timed ? '秒' : ''),
     });
   }
 
@@ -488,6 +491,6 @@ export function planView({ studentId }) {
         list,
         button('＋ 加入動作', () => openSheet('加入動作', (close) => exercisePicker(last?.kind || 'strength', (exercise) => {
           close();
-          change(() => plan.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId))[0]));
+          change(() => plan.rows.push(fillSpots([makeRow(exercise, 3)], doneSessions(store.all('sessions'), studentId), store.all('sessions'))[0]));
         }), { wide: true }), 'add-row'))));
 }
