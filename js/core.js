@@ -2049,7 +2049,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v77';
+export const APP_VERSION = 'v78';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3534,6 +3534,13 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
     if (!t || t.cancelled || t.group || !t.date || !t.time) continue;
     const names = t.students?.length ? t.students : [''];
     names.forEach((student, index) => seats.push({ teacherId: t.teacherId || '', id: `${t.id}#${index}`, eventId: t.id, date: t.date, time: t.time, student, pair: null }));
+    // 一對二 written with one student's name (2026-12-11 a colleague's report: 「路易一對二（甲）」, the calendar had 甲 and
+    // 乙 at that time, and 乙 showed 「上完了，Trainge 沒有預約」). The booking covers two students, so the second
+    // seat is kept open for the other one. It pairs only with a class actually taught, and an open seat left over is
+    // no slip (a 一對二 taught as 一對一 is the teacher's call).
+    for (let index = names.length; t.twoSeats && index < 2; index++) {
+      seats.push({ teacherId: t.teacherId || '', id: `${t.id}#${index}`, eventId: t.id, date: t.date, time: t.time, student: '', spare: true, pair: null });
+    }
   }
   const bySlot = new Map();
   for (const seat of seats) {
@@ -3553,8 +3560,12 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
       if (t) link(b, t);
     }
     const restB = list.filter((b) => !b.pair);
-    const restT = there.filter((s) => !s.pair);
+    const restT = there.filter((s) => !s.pair && !s.spare);
     restB.forEach((b, i) => { if (restT[i]) link(b, restT[i]); });
+    // The open seat of a 一對二 goes to a student who had the class, never to one on leave or 不約課, so neither shows
+    // as 「會被扣課」 because of a seat Trainge never named them in.
+    const spare = there.filter((s) => !s.pair && s.spare);
+    list.filter((b) => !b.pair && !b.change && !b.noTrainge).forEach((b, i) => { if (spare[i]) link(b, spare[i]); });
   }
   // The same student booked in Trainge the same day at another time, or under another teacher.
   for (const b of mine) {
@@ -3590,7 +3601,7 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
       stage: begun ? 'after' : 'before', key: `missing|${b.id}` });
   }
   for (const t of seats) {
-    if (t.pair) continue;
+    if (t.pair || t.spare) continue;
     const begun = t.date < today || (t.date === today && t.time <= now);
     items.push({ kind: 'extra', teacherId: t.teacherId, student: t.student, date: t.date, time: t.time, begun,
       daysLeft: dayGap(today, addDays(t.date, TRAINGE_CHARGE_DAYS)), key: `extra|${t.id}` });
@@ -3666,7 +3677,8 @@ export function traingeEvents(events, staff, fixed = null) {
     // `owner`: the cloud sent a shared course's booking under its owner (2026-12-11), not the teacher asking.
     const teacherId = e.owner || (fixed !== null ? fixed : traingeTeacherId(parsed.teacher, staff));
     if (fixed === null && !e.owner && !teacherId && parsed.teacher) unknown.add(parsed.teacher);
-    list.push({ id: e.id, date: e.date, time: e.time, cancelled: parsed.cancelled, group: false, students: parsed.students, teacherId });
+    list.push({ id: e.id, date: e.date, time: e.time, cancelled: parsed.cancelled, group: false, students: parsed.students, teacherId,
+      ...(parsed.pair ? { twoSeats: true } : {}) });
   }
   return { list: list.filter((t) => fixed !== null || t.teacherId), unknown: [...unknown].sort() };
 }
