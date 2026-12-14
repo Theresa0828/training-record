@@ -77,6 +77,14 @@ function classGoalCard(session) {
     fitSay(h('p', { class: 'rp-say rp-fit' }, goal))) : null;
 }
 
+/** 回家功課 (2026-12-14, v80): what to do at home, each line as written. */
+function homeworkCard(session) {
+  const lines = String(session.homework || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.length ? card('span-6 rp-homework', null,
+    h('h3', {}, icon('heart'), '回家功課'),
+    h('ul', { class: 'rp-homework-list' }, lines.map((line) => h('li', {}, line)))) : null;
+}
+
 function termCard(session) {
   // 預約診 (2026-12-11) is not part of a term: no count for the student either.
   if (session.clinic) return null;
@@ -144,12 +152,12 @@ function amountCell(row) {
   return h('span', { class: 'rp-amount' }, h('span', { class: 'rp-unit' }, '—'));
 }
 
-// The bar is the hardest set; when the sets differ, each is written small under it (2026-12-10).
+// The bar is the average of the sets (v79); when the sets differ, each is written small under it (2026-12-10).
 function effortCell(rpe, each = '') {
   if (!rpe) return h('span', { class: 'rp-effort' }, h('span', { class: 'rp-unit' }, '—'));
   const level = effortLevel(rpe);
   return h('span', { class: `rp-effort${each ? ' has-each' : ''}`, 'aria-label': `費力 ${rpe} 分，10 分是最努力${each ? `，每組 ${each}` : ''}` },
-    h('span', { class: `rp-bar is-${level}`, 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < rpe ? 'on' : '' }))),
+    h('span', { class: `rp-bar is-${level}`, 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < Math.round(rpe) ? 'on' : '' }))),
     h('b', {}, rpe),
     each && h('small', { class: 'rp-each', 'aria-hidden': 'true' }, `每組 ${each}`));
 }
@@ -290,6 +298,7 @@ export function reportView({ studentId, sessionId }) {
       // With a summary the first row reads "what the teacher saw → so our goal"; the class count and next class share a card.
       ...(summary ? [whyCard(student, summary), termNextCard(session, student)] : [goalCard(student, session.clinic ? 'span-4' : 'span-2'), termCard(session), nextCard(student)]),
       classGoalCard(session),
+      homeworkCard(session),
       rows.length ? exercisesCard(rows) : card('span-6', '今天做的動作', h('p', { class: 'rp-note' }, '做完第一組就會出現在這裡。')),
       painCard(session, history),
       trend,

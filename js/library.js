@@ -4,10 +4,11 @@ import {
   newId, APPARATUS, BODY_GROUPS, exerciseGroups, withGroups, usageCounts, searchExercises, commonExercises, swapOptions, learnAlternative,
   PILATES_REGIONS, PILATES_POSTURES, PILATES_FOCUS, PILATES_STABILITY, PILATES_MOBILITY, PILATES_LIST_KEYS, PILATES_LEVELS, cleanPilatesTags, pilatesTagText, filterPilates, pilatesSteps,
   STRENGTH_PATTERNS, PLANE_PATTERNS, STRENGTH_PLANES, STRENGTH_SIDES, MUSCLES, cleanStrengthTags, strengthTagText, filterStrength,
-  sameNameExercise,
+  sameNameExercise, similarExercises, NAME_LANGS,
 } from './core.js';
 import { handoutSheet, importHandoutSheet } from './handout.js';
 import { me as signedIn, team } from './team.js';
+import { shownName, nameLang, setNameLang } from './names.js';
 
 /*
  * The shared library (2026-11-27): once colleagues sign in, an exercise someone else made says whose it is, and
@@ -52,7 +53,7 @@ function exerciseLabel(exercise, prefix = '', { maker = true } = {}) {
   const kindTags = exercise.kind === 'pilates' ? [exercise.group, pilatesTagText(exercise.tags)].filter(Boolean).join('・') : strengthTagText(exercise.tags) || '未分類';
   // Whose it is, so two exercises of the same name (one's own and an imported one) can be told apart.
   const whose = maker && makerText(exercise);
-  return [h('span', { class: 'pick-name' }, `${prefix}${exercise.name}`),
+  return [h('span', { class: 'pick-name' }, `${prefix}${shownName(exercise)}`),
     h('small', { class: 'pick-tags' }, kindTags, whose && h('span', { class: 'pick-maker' }, `・${whose}`))];
 }
 
@@ -148,26 +149,57 @@ function finder(kind, items, filters, onChange, renderList) {
 function addExerciseSheet(kind, name, group, onAdded) {
   openSheet('新增動作', (close) => {
     const strength = kind === 'strength';
-    const input = h('input', { class: 'input', value: name || '', maxlength: 40, placeholder: strength ? '例如：高腳杯深蹲' : '例如：Footwork', 'aria-label': '動作名稱' });
+    const names = nameFields(kind, name || '');
     const parts = strength ? groupPicker(group && group !== '其他' ? [group] : []) : null;
     const apparatus = strength ? null : apparatusPicker(group);
     const tags = strength ? strengthTagEditor(null) : tagEditor({});
-    return h('div', { class: 'stack' },
-      nameRow(input),
+    names.inputs.forEach((box) => box.addEventListener('input', drawSimilar));
+    // 動作庫已經有相似的 (2026-12-14 the user: teachers kept adding exercises already there): shown while typing, with
+    // 用這個, so the one in the library is picked instead of a copy. A colleague's not imported yet comes in with it.
+    const similar = h('div', { class: 'similar-box', 'aria-live': 'polite' });
+    function drawSimilar() {
+      const mine = byKind(kind);
+      const theirs = store.colleagueExerciseList().filter((e) => e.kind === kind);
+      const pool = [...mine, ...theirs];
+      // The house library first, then other teachers' (2026-12-14), so the same movement keeps one name.
+      const rank = (exercise) => (store.isHouseExercise(exercise.id) ? 0 : 1);
+      const found = [...new Set(names.typed().flatMap((text) => similarExercises(text, pool, 6, rank)))]
+        .sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+      similar.hidden = !found.length;
+      // One main button at a time (設計規範): 用這個 while something similar is there, 加入 otherwise.
+      addButton?.classList.toggle('primary', !found.length);
+      if (addButton) addButton.textContent = found.length ? '還是要新增' : '加入';
+      similar.replaceChildren(...(found.length ? [
+        h('p', { class: 'similar-title' }, '動作庫已經有相似的，直接用就好：'),
+        h('div', { class: 'similar-list' }, found.map((exercise) => h('div', { class: 'similar-item' },
+          h('span', { class: 'similar-name' }, exerciseLabel(exercise)),
+          button('用這個', () => {
+            if (exercise.deleted || !mine.includes(exercise)) store.save('exercises', { ...exercise, deleted: false });
+            close();
+            onAdded(store.get('exercises', exercise.id) || exercise);
+          }, 'primary')))),
+      ] : []));
+    }
+    let addButton = null;
+    const view = h('div', { class: 'stack' },
+      names.el,
+      similar,
       tagHint(kind),
       (parts || apparatus).el,
       tags.el,
-      button('加入', () => {
-        const clean = input.value.trim();
-        if (!clean) { toast('名稱不可空白'); return; }
-        const same = byKind(kind).find((item) => item.name === clean);
+      addButton = button('加入', () => {
+        const { name: clean, altName } = names.values();
+        if (!clean) { toast('中文或英文名稱至少填一個'); return; }
+        const same = byKind(kind).find((item) => item.name === clean || (altName && item.name === altName));
         const value = tags.value();
-        const fresh = { id: newId('ex'), name: clean, kind, group: apparatus ? apparatus.value() : group || '其他', ...(value ? { tags: value, tagsEdited: true } : {}) };
+        const fresh = { id: newId('ex'), name: clean, kind, group: apparatus ? apparatus.value() : group || '其他', ...(altName ? { altName } : {}), ...(value ? { tags: value, tagsEdited: true } : {}) };
         const exercise = same || (parts ? withGroups(fresh, parts.value()) : fresh);
         if (!same) store.save('exercises', exercise);
         close();
         onAdded(exercise);
       }, 'big primary pinned'));
+    drawSimilar();
+    return view;
   });
 }
 
@@ -255,6 +287,10 @@ export function exercisePicker(defaultKind, onPick, { current = null } = {}) {
     }
     return button(exerciseLabel(exercise), () => onPick(exercise), 'pick');
   }
+  /** A Mat exercise offered with the strength ones: the class row records it like strength. */
+  function pickMat(exercise) {
+    return button(exerciseLabel(exercise), () => onPick({ ...exercise, kind: 'strength' }), 'pick');
+  }
 
   const block = (title, list, extra) => h('section', { class: 'pick-block' },
     h('div', { class: 'row-between pick-head' }, h('h3', {}, title), extra),
@@ -269,9 +305,11 @@ export function exercisePicker(defaultKind, onPick, { current = null } = {}) {
     const add = () => addExerciseSheet(kind, wanted, group, onPick);
     if (wanted) {
       const matches = searchExercises(items, wanted);
+      const mats = kind === 'strength' ? searchExercises(byKind('pilates').filter((item) => item.group === 'Mat'), wanted) : [];
       // Adding is the main button only when nothing matched; a match is almost always what was meant.
       if (matches.length) parts.push(block(`找到 ${matches.length} 個`, matches));
-      else parts.push(h('p', { class: 'muted' }, '動作庫裡沒有這個名字。'));
+      if (mats.length) parts.push(h('section', { class: 'pick-block' }, h('h3', {}, `墊上（皮拉提斯 Mat）${mats.length} 個`), h('div', { class: 'pick-grid' }, mats.map(pickMat))));
+      else if (!mats.length) parts.push(h('p', { class: 'muted' }, '動作庫裡沒有這個名字。'));
       if (!items.some((item) => item.name === wanted)) parts.push(button(`＋ 新增「${wanted}」`, add, matches.length ? 'add-row' : 'big primary'));
     } else {
       let offered = [];
@@ -294,6 +332,15 @@ export function exercisePicker(defaultKind, onPick, { current = null } = {}) {
               steps[key].length ? steps[key].map(pick) : h('span', { class: 'muted small' }, '沒有'))))));
           offered = [...offered, ...steps.easier, ...steps.same, ...steps.harder];
         }
+      }
+      // 墊上 (2026-12-14 the user: 重訓也能用皮拉提斯的 Mat 動作): the Mat exercises of the Pilates library, recorded
+      // like strength (weight, reps) when picked here.
+      if (kind === 'strength' && !managing) {
+        const mats = byKind('pilates').filter((item) => item.group === 'Mat');
+        parts.push(h('details', { class: 'pick-block mat-block' },
+          h('summary', {}, h('h3', {}, `墊上的動作（皮拉提斯 Mat ${mats.length}）`)),
+          mats.length ? h('div', { class: 'pick-grid' }, mats.map(pickMat)) : h('p', { class: 'muted' }, '皮拉提斯還沒有 Mat 的動作。'),
+          button('＋ 新增墊上的動作', () => addExerciseSheet('pilates', '', 'Mat', (exercise) => onPick({ ...exercise, kind: 'strength' })), 'add-row')));
       }
       const common = commonExercises(items, usage, current?.id).filter((item) => !offered.includes(item));
       parts.push(block('常用動作', common.length || managing ? (managing ? items : common) : [],
@@ -333,9 +380,41 @@ function sheetRow(label, chips) {
   return h('div', { class: 'finder-row tag-row', role: 'group', 'aria-label': label }, h('span', { class: 'finder-label' }, label), chips);
 }
 
-/** The name box, its label in the same column as the rows below it. */
-function nameRow(input) {
-  return h('label', { class: 'tag-row' }, h('span', { class: 'finder-label' }, '名稱'), input);
+/**
+ * 中文名稱 and 英文名稱, each in its own box (2026-12-14: half the teachers name a new exercise in English first). The
+ * box in the teacher's language comes first (英文 chosen, or a Pilates exercise while 照寫的); either one is enough.
+ * `values(keep)` gives { name, altName }: `name` stays in the language `keep` ('zh' / 'en') when that box is filled,
+ * else it is the first box filled.
+ */
+function nameFields(kind, name = '', altName = '') {
+  const isZh = (text) => /[\u3400-\u9fff]/.test(text || '');
+  const zh = h('input', { class: 'input', value: [name, altName].find(isZh) || '', maxlength: 40, placeholder: kind === 'pilates' ? '例如：百次拍擊' : '例如：高腳杯深蹲', 'aria-label': '中文名稱' });
+  const en = h('input', { class: 'input', value: [name, altName].find((text) => text && !isZh(text)) || '', maxlength: 60, placeholder: kind === 'pilates' ? '例如：Hundred' : '例如：Goblet Squat', 'aria-label': '英文名稱' });
+  const lang = nameLang();
+  const englishFirst = lang === 'en' || (!lang && kind === 'pilates');
+  const row = (label, input) => h('label', { class: 'tag-row' }, h('span', { class: 'finder-label' }, label), input);
+  const rows = englishFirst ? [row('英文名稱', en), row('中文名稱', zh)] : [row('中文名稱', zh), row('英文名稱', en)];
+  const order = (keep) => (keep === 'zh' ? [zh, en] : keep === 'en' ? [en, zh] : englishFirst ? [en, zh] : [zh, en]).map((input) => input.value.trim());
+  return {
+    el: h('div', { class: 'stack-sm name-fields' }, ...rows, h('p', { class: 'stepper-label' }, '填一個就可以；兩個都填，就能在動作庫上方切換中文或英文顯示。')),
+    inputs: [zh, en],
+    typed: () => [zh.value, en.value].filter((text) => text.trim()),
+    values(keep) {
+      const [first, second] = order(keep);
+      return { name: first || second, altName: first ? second : '' };
+    },
+  };
+}
+
+/** 動作名稱用中文或英文, for every screen (2026-12-14, v79). Each teacher's own choice on this device. */
+function nameLangSwitch() {
+  const current = nameLang();
+  return h('div', { class: 'segmented name-lang', role: 'group', 'aria-label': '動作名稱用哪一種語言' },
+    NAME_LANGS.map(([value, label]) => button(value ? label : '照寫的', () => {
+      if (value === current) return;
+      setNameLang(value);
+      refreshView();
+    }, 'chip-btn', { 'aria-pressed': value === current ? 'true' : 'false', title: label })));
 }
 
 /** One line above the rows instead of a hint on each, so every row label is the same size. */
@@ -511,7 +590,9 @@ function ownershipNote(exercise, close, onDone) {
 
 function editSheet(exercise, { onDone } = {}) {
   openSheet('編輯動作', (close) => {
-    const name = h('input', { class: 'input', value: exercise.name, 'aria-label': '動作名稱' });
+    const names = nameFields(exercise.kind, exercise.name, exercise.altName || '');
+    // The name keeps its language, so a Chinese exercise stays Chinese where 照寫的 is chosen.
+    const keep = /[\u3400-\u9fff]/.test(exercise.name || '') ? 'zh' : 'en';
     const strength = exercise.kind !== 'pilates';
     const parts = strength ? groupPicker(exerciseGroups(exercise).filter((g) => g !== '其他')) : null;
     const apparatus = strength ? null : apparatusPicker(exercise.group);
@@ -526,7 +607,7 @@ function editSheet(exercise, { onDone } = {}) {
     const retire = who?.role === 'admin' && !!owner && owner !== who.id && !!shared && !shared.deleted;
     return h('div', { class: 'stack' },
       ownershipNote(exercise, close, onDone),
-      nameRow(name),
+      names.el,
       tagHint(exercise.kind),
       (parts || apparatus).el,
       tags.el,
@@ -558,8 +639,11 @@ function editSheet(exercise, { onDone } = {}) {
           });
         }, 'ghost') : h('span', {}),
         button('儲存', () => {
-          if (!name.value.trim()) { toast('名稱不可空白'); return; }
-          const named = { ...exercise, name: name.value.trim() };
+          const { name: clean, altName } = names.values(keep);
+          if (!clean) { toast('中文或英文名稱至少填一個'); return; }
+          const named = { ...exercise, name: clean };
+          // Only a real change counts, so an exercise without an altName is not saved as edited (mylib) for an empty one.
+          if (altName !== (exercise.altName || '')) named.altName = altName;
           const next = parts ? withGroups(named, parts.value()) : { ...named, group: apparatus.value() };
           const value = tags.value();
           // Compare cleaned tags, so tags saved before a new field existed do not count as a hand edit.
@@ -870,7 +954,7 @@ export function libraryView() {
         button('匯入講義', importHandoutSheet, 'ghost'),
         button('批次匯入', importSheet, 'ghost'),
         button('＋ 新增動作', () => addExerciseSheet(shownKind(), '', null, () => refreshView()), 'primary'))),
-    h('div', { class: 'library-kinds' }, h('div', { class: 'library-kinds-row' }, kinds,
+    h('div', { class: 'library-kinds' }, h('div', { class: 'library-kinds-row' }, kinds, nameLangSwitch(),
       // 同事的動作 (2026-11-27): only once there are colleagues; the number is how many could still be imported.
       hasColleagues() && button(['同事的動作', h('span', { class: 'kind-count' }, String(store.colleagueExerciseList().length))], colleagueSheet, 'ghost colleague-btn'))),
     main,

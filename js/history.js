@@ -1,9 +1,10 @@
 // How a past class is shown: on the overview's list and beside the plan for reference.
 import { h } from './dom.js';
-import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, setSideParts, statusText, afterReadings, readingText, readingFlags, readingTime, beforeFlags } from './core.js';
+import { classLabel, isBpFlagged, painNoteText, painText, rowDetails, setText, setSideParts, statusText, afterReadings, readingText, readingFlags, readingTime, beforeFlags, warmupLines, cardioLines } from './core.js';
 import { sidesNode } from './param.js';
 import { kindLabel } from './today.js';
 import { icon } from './icons.js';
+import { shownName } from './names.js';
 
 const FLAG_NAMES = { pain: '疼痛', sleep: '睡眠', diet: '飲食', mood: '心情' };
 
@@ -18,7 +19,7 @@ export function sessionTable(session, extra = null) {
     const details = rowDetails(row).join('・');
     return h('div', { class: 'history-row' },
       h('div', { class: 'history-main' },
-        h('strong', {}, row.name),
+        h('strong', {}, shownName(row)),
         h('span', { class: 'history-sets' }, row.sets.map((set) => h('span', { class: set.done ? '' : 'set-missed' }, setSideParts(row, set) ? sidesNode(setSideParts(row, set)) : setText(row, set))))),
       missed > 0 && h('span', { class: 'chip chip-alert' }, `${missed} 組未完成`),
       details && h('div', { class: 'muted small' }, details),
@@ -46,6 +47,9 @@ export function sessionFacts(session) {
   if (!session.flags?.pain && session.dayPain && painText(session.dayPain)) flags.unshift(`上課前不痛（${painText(session.dayPain)}）`);
   return [
     String(session.classGoal || '').trim() && h('p', {}, `本堂小目標：${session.classGoal.trim()}`),
+    String(session.homework || '').trim() && h('p', {}, `回家功課：${session.homework.trim().replace(/\n+/g, '、')}`),
+    ...warmupLines(session).map((text) => h('p', {}, text)),
+    ...cardioLines(session.cardio).map((text) => h('p', {}, text)),
     vitals && h('p', { class: 'muted' }, `運動前：${vitals}`),
     ...after.map((text) => h('p', { class: 'muted' }, text)),
     flags.length > 0 && h('p', {}, `當天狀況：${flags.join('、')}`),

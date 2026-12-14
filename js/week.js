@@ -14,7 +14,7 @@ import { traingeByTeacher, openTraingeEveryone, refreshTrainge } from './trainge
 import { ledgerFor, refreshLedger } from './traingemail.js';
 import {
   dateKey, addDays, weekStartOf, statsStart, weekdayName, WEEK_STARTS, weekLabel, weekRead, weekStats, studentAlerts, calendarBookings,
-  traingeSkipped, traingeNames, weekTrend, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
+  traingeSkipped, traingeNames, weekTrend, teacherTrends, weekFlows, shortDate, LEAVE_KINDS, DAY_SLOTS, FEW_CLASSES_LEFT,
   STATUS_RULES, RETURN_DAYS, traingeAccounts, traingeLinks, traingeLeftByStudent, traingePurchases, expiringTickets,
   EXPIRE_REMIND_DAYS, EXPIRE_REMIND_LEFT, percentShares, TRAINGE_CHARGE_DAYS, CLINIC_LABEL,
 } from './core.js';
@@ -138,34 +138,82 @@ const weekName = (monday, thisMonday) => (monday === thisMonday ? '這週' : `${
  * Active students a week, up to ten weeks, as a line (動態收藏 #304: the line draws itself in).
  * Touching a week reads it out below; the newest week is read out to begin with.
  */
-function trendLine(points, thisMonday) {
-  const W = 320; const H = 76; const pad = 10;
-  const max = Math.max(1, ...points.map((p) => p.students));
+function sparkChart(points, value, label, pick, H = 76) {
+  const W = 320; const pad = 10;
+  const max = Math.max(1, ...points.map(value));
   const x = (i) => (points.length === 1 ? W / 2 : pad + (i * (W - pad * 2)) / (points.length - 1));
   const y = (v) => H - pad - (v / max) * (H - pad * 2 - 6);
-  const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p.students).toFixed(1)}`).join(' ');
-  const readout = h('p', { class: 'wk-readout', 'aria-live': 'polite' });
-  const dots = points.map((p, i) => svg('circle', { class: 'wk-spark-dot', cx: x(i), cy: y(p.students), r: 4 }));
-  const show = (i) => {
-    const p = points[i];
-    readout.replaceChildren(h('b', {}, weekName(p.monday, thisMonday)), ` ${p.students} 人・${p.classes} 堂${p.leave ? `・請假 ${p.leave}` : ''}`);
-    dots.forEach((dot, j) => dot.classList.toggle('is-on', j === i));
-  };
+  const line = points.map((p, i) => `${x(i).toFixed(1)},${y(value(p)).toFixed(1)}`).join(' ');
+  const dots = points.map((p, i) => svg('circle', { class: 'wk-spark-dot', cx: x(i), cy: y(value(p)), r: 4 }));
   const slice = (W - pad * 2) / Math.max(1, points.length - 1);
   const hits = points.map((p, i) => {
     const hit = svg('rect', { class: 'wk-spark-hit', x: Math.max(0, x(i) - slice / 2), y: 0, width: points.length === 1 ? W : slice, height: H });
-    hit.addEventListener('pointerenter', () => show(i));
-    hit.addEventListener('click', () => show(i));
+    hit.addEventListener('pointerenter', () => pick(i));
+    hit.addEventListener('click', () => pick(i));
     return hit;
   });
-  const chart = svg('svg', { class: 'wk-spark', viewBox: `0 0 ${W} ${H}`, role: 'img',
-    'aria-label': `最近 ${points.length} 週活躍人數：${points.map((p) => `${shortDate(p.monday)} ${p.students} 人`).join('、')}` },
-  svg('polygon', { class: 'wk-spark-area', points: `${x(0)},${H - pad} ${line} ${x(points.length - 1)},${H - pad}` }),
-  svg('polyline', { class: 'wk-spark-line', points: line, pathLength: 1 }),
-  ...dots, ...hits);
-  chart.addEventListener('pointerleave', () => show(points.length - 1));
+  const chart = svg('svg', { class: 'wk-spark', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label },
+    svg('polygon', { class: 'wk-spark-area', points: `${x(0)},${H - pad} ${line} ${x(points.length - 1)},${H - pad}` }),
+    svg('polyline', { class: 'wk-spark-line', points: line, pathLength: 1 }),
+    ...dots, ...hits);
+  chart.addEventListener('pointerleave', () => pick(points.length - 1));
+  return { chart, mark: (i) => dots.forEach((dot, j) => dot.classList.toggle('is-on', j === i)) };
+}
+
+function trendLine(points, thisMonday) {
+  const readout = h('p', { class: 'wk-readout', 'aria-live': 'polite' });
+  const show = (i) => {
+    const p = points[i];
+    readout.replaceChildren(h('b', {}, weekName(p.monday, thisMonday)), ` ${p.students} 人・${p.classes} 堂${p.leave ? `・請假 ${p.leave}` : ''}`);
+    spark.mark(i);
+  };
+  const spark = sparkChart(points, (p) => p.students, `最近 ${points.length} 週活躍人數：${points.map((p) => `${shortDate(p.monday)} ${p.students} 人`).join('、')}`, (i) => show(i));
   show(points.length - 1);
-  return h('div', { class: 'wk-trend' }, chart, readout);
+  return h('div', { class: 'wk-trend' }, spark.chart, readout);
+}
+
+/** A teacher's active students over the weeks, small beside the name: only a hint that a tap shows the trend. */
+function miniLine(points) {
+  const W = 56; const H = 20; const pad = 2;
+  const max = Math.max(1, ...points.map((p) => p.students));
+  const x = (i) => (points.length === 1 ? W / 2 : pad + (i * (W - pad * 2)) / (points.length - 1));
+  const y = (v) => H - pad - (v / max) * (H - pad * 2);
+  return svg('svg', { class: 'wk-mini', viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' },
+    svg('polyline', { class: 'wk-mini-line', points: points.map((p, i) => `${x(i).toFixed(1)},${y(p.students).toFixed(1)}`).join(' ') }));
+}
+
+const TEACHER_METRICS = [
+  { label: '活躍學生', unit: '人', value: (p) => p.students },
+  { label: '堂數', unit: '堂', value: (p) => p.classes },
+  { label: '請假率', unit: '%', value: (p) => p.leaveRate },
+];
+
+/**
+ * One teacher's weeks (2026-12-14): 活躍學生, 堂數 and 請假率 as three lines over the same weeks. Touching a week on any
+ * line reads that week out above and on all three, so the manager compares a week at once.
+ */
+function teacherTrendSheet(name, points, thisMonday) {
+  openSheet(`${name}・最近 ${points.length} 週`, () => {
+    const readout = h('p', { class: 'wk-readout wk-tt-readout', 'aria-live': 'polite' });
+    const rows = TEACHER_METRICS.map((m) => {
+      const now = h('span', { class: 'wk-value' });
+      const spark = sparkChart(points, m.value, `${name}最近 ${points.length} 週${m.label}：${points.map((p) => `${shortDate(p.monday)} ${m.value(p)}${m.unit}`).join('、')}`, (i) => show(i), 56);
+      return { m, now, spark };
+    });
+    const show = (i) => {
+      const p = points[i];
+      readout.replaceChildren(h('b', {}, weekName(p.monday, thisMonday)), ` ${p.students} 人・${p.classes} 堂・請假 ${p.leave} 堂`);
+      for (const r of rows) {
+        r.now.replaceChildren(h('b', {}, String(r.m.value(p))), h('small', {}, r.m.unit));
+        r.spark.mark(i);
+      }
+    };
+    show(points.length - 1);
+    return h('div', { class: 'wk-tt wk-entering' }, readout,
+      ...rows.map((r) => h('div', { class: 'wk-tt-row' }, h('div', { class: 'wk-tt-head' }, h('span', { class: 'wk-label' }, r.m.label), r.now), r.spark.chart,
+        h('div', { class: 'wk-tt-axis', 'aria-hidden': 'true' }, h('span', {}, `${shortDate(points[0].monday)} 那週`), h('span', {}, weekName(points.at(-1).monday, thisMonday))))),
+      h('p', { class: 'muted small' }, '點線上的一週，三條一起看那週。'));
+  }, { wide: true });
 }
 
 /** 21 天沒來: a tap lists who, on the admin's page too, which has no 要注意 card. */
@@ -421,22 +469,26 @@ function staffingCard(stats, cls) {
   );
 }
 
-/** One row per teacher: 活躍, classes, leave rate, and their Trainge slips. */
-function teachersCard(stats, data, trainge, cls, withTrainge) {
+/** One row per teacher: 活躍, classes, leave rate, and their Trainge slips. A tap on the name shows the trend. */
+function teachersCard(stats, data, trainge, cls, withTrainge, trends, thisMonday) {
   const nameOf = (id) => team().find((p) => p.id === id)?.name || data.people.find((p) => p.id === id)?.name || '老師';
   const rows = new Map(stats.teachers.map((t) => [t.id, t]));
   // Everyone read is listed, a teacher with no booking this week too.
   const ids = [...new Set([...stats.teachers.map((t) => t.id), ...data.people.map((p) => p.id)])];
   const skip = new Set(data.skipped.map((s) => s.id));
   return h('section', { class: `card wk-teachers ${cls}` },
-    h('h2', { class: 'card-title' }, '每位老師'),
+    h('div', { class: 'wk-hero-head' }, h('h2', { class: 'card-title' }, '每位老師'), h('span', { class: 'muted small' }, '點名字看趨勢')),
     h('table', { class: 'wk-table' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '老師'), h('th', { scope: 'col' }, '活躍'), h('th', { scope: 'col' }, '堂數'), h('th', { scope: 'col' }, '請假率'), withTrainge && h('th', { scope: 'col' }, 'Trainge'))),
       h('tbody', {}, ...ids.map((id) => {
         const t = rows.get(id);
         const count = trainge?.counts.get(id);
+        const points = !skip.has(id) && trends.get(id);
+        const name = nameOf(id);
         return h('tr', {},
-          h('th', { scope: 'row' }, nameOf(id)),
+          h('th', { scope: 'row' }, points && points.length > 1
+            ? button([h('span', { class: 'wk-tname' }, name), miniLine(points), icon('next')], () => teacherTrendSheet(name, points, thisMonday), 'wk-tbtn', { 'aria-label': `${name}，看最近 ${points.length} 週的趨勢` })
+            : name),
           skip.has(id) ? h('td', { colspan: '3', class: 'muted' }, data.skipped.find((s) => s.id === id).why === 'none' ? '還沒選預約日曆' : '日曆讀不到') : null,
           !skip.has(id) && h('td', {}, t ? `${t.students} 人` : '—'),
           !skip.has(id) && h('td', {}, t ? `${t.classes + t.later} 堂` : '—'),
@@ -643,7 +695,7 @@ export function weekView() {
     !everyone && alerts && alertsCard(alerts, 'span-6'),
     ...flowCards(flows, 'span-3', tickets),
     tickets && tickets.paid !== null && moneyCard(tickets, 'span-6'),
-    everyone && teachersCard(stats, data, trainge, 'span-6', isThisWeek),
+    everyone && teachersCard(stats, data, trainge, 'span-6', isThisWeek, teacherTrends({ bookings, students: allStudents, monday, today, now: data.now }), thisMonday),
     leaveCard(stats, everyone ? 'span-3' : 'span-6'),
     everyone && staffingCard(stats, 'span-3'),
     everyone && trainge && button(['全部老師的 Trainge 預約', h('span', { class: 'muted' }, ` ${trainge.view.items.length} 件`)], () => openTraingeEveryone(trainge.view), 'span-6 wk-link'),

@@ -5,8 +5,47 @@
 import {
   painList, painText, painNoteText, setLoad, isSplit, equipmentText, assessmentsByDate, problemText, PROBLEM_STATUS,
   bodyCompSummary, dateWithWeek, isBpFlagged, springFromText, SPRING_WORDS, statusText,
-  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml, rpeText, isTimed,
+  spotsText, afterReadings, readingFlags, readingTime, beforeFlags, sideMarkHtml, rpeText, isTimed, warmupList,
+  CARDIO_PHASES, CARDIO_MACHINES, cardioRows, cardioMet, durText, hrText, maxHr, rpeScale, cardioSummaryText, cardioPlanText, hasCardio, lineReading, talkText,
 } from './core.js';
+
+/** 暖身、放鬆 (2026-12-14) as one line of the info table; the note goes with the cool-down line. Nothing when empty. */
+function warmupHtml(session, part, label) {
+  const list = warmupList(session, part);
+  const note = part === 'after' ? String(session.warmup?.note || '').trim() : '';
+  if (!list.length && !note) return '';
+  const text = [list.length && esc(list.join('、')), note && `備註：${para(note)}`].filter(Boolean).join('<br>');
+  return `<table class="info">${line(label, text)}</table>`;
+}
+
+/** 有氧 (2026-12-14, v81): one table, the lines in 暖身期／訓練期／緩和期 order, totals and how they were worked out under it. */
+function cardioHtml(session) {
+  const cardio = session.cardio;
+  if (!hasCardio(session)) return '';
+  const rest = Number(cardio.restHr) || null;
+  const max = maxHr(Number(cardio.age) || null);
+  const scale = rpeScale(cardio);
+  let lastMachine = '';
+  const body = CARDIO_PHASES.flatMap(([phase, title]) => cardioRows(cardio).filter((r) => r.phase === phase).map((r, i) => {
+    // The machine is written when it changes, so interval lines read 運動 1、休息.
+    const machineName = CARDIO_MACHINES[r.machine || 'treadmill'];
+    const shownMachine = machineName === lastMachine ? '' : machineName;
+    lastMachine = machineName;
+    const bike = (r.machine || 'treadmill') === 'bike';
+    const met = cardioMet(r);
+    const load = bike ? [r.level !== null && r.level !== undefined && r.level !== '' ? `阻力 ${r.level}` : '', r.rpm ? `${r.rpm} RPM` : ''].filter(Boolean).join('・')
+      : [r.speed ? `${r.gait === 'run' ? '跑' : '走'} ${r.speed} km/h` : '', Number(r.grade) ? `坡度 ${r.grade}%` : ''].filter(Boolean).join('・');
+    const plan = cardioPlanText(r);
+    const reading = lineReading(r);
+    const more = (r.hrMore || []).filter((v) => Number(v) > 0);
+    const note = [more.length ? `再量心跳 ${more.join('、')}` : '', reading.text + (reading.high ? '（高於 120/80）' : '') + (reading.lowO2 ? '（血氧低於 95%）' : ''), talkText(r), ...(r.notes || []), String(r.text || '').trim(), plan].filter(Boolean).join('、');
+    const work = r.work === 'W' ? `運動 ${r.round || ''}` : r.work === 'R' ? '休息' : '';
+    return `<tr><td>${i ? '' : esc(title)}</td><td>${esc([shownMachine, work].filter(Boolean).join(' '))}</td><td>${esc(load) || '<span class="empty">—</span>'}</td><td class="s">${esc(durText(r.sec)) || '—'}</td><td class="s">${met ? met.toFixed(2) : '—'}</td><td>${esc(hrText(r.hr, rest, max)) || '—'}</td><td class="s">${r.rpe ?? '—'}</td><td>${esc(note) || ''}</td></tr>`;
+  })).join('');
+  const basis = rest && max ? `${Number(cardio.age)} 歲、安靜心跳 ${rest}，最大心跳以 220 − 年齡估計` : '沒有填出生年或安靜心跳，沒有算強度區間';
+  return `<table class="grid"><thead><tr><th width="9%">有氧</th><th width="11%">器材</th><th width="20%">速度・坡度／阻力</th><th class="s" width="8%">時間</th><th class="s" width="7%">MET</th><th width="17%">心跳<br><small>（%HRR・強度）</small></th><th class="s" width="7%">RPE<br><small>${scale === 20 ? '6–20' : '0–10'}</small></th><th width="21%">備註</th></tr></thead><tbody>${body}</tbody></table>
+<p><b>${esc(cardioSummaryText(cardio))}</b><br><small>MET 用 ACSM 走路／跑步公式；強度 %HRR 低 30–39、中 40–59、高 60–89（${esc(basis)}）。都是估計值，搭配症狀和臨床判斷。</small></p>`;
+}
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/g;
 // A class changed again within this time is still being worked on; its PDF waits for the next round.
@@ -405,7 +444,7 @@ export function buildRecordHtml({
   const lateNote = late
     ? `<p class="late">這份紀錄在 ${esc(displayStamp(savedAt))} 產生（上課日之後）：禁忌、病史、學生資料的疼痛、訓練目標、下次要注意、生活與運動是產生時的內容；動作問題和身體組成用 ${esc(shortDay)} 以前最近的一次。</p>`
     : '';
-  const alert = `<div class="alert"><span class="t">禁忌與疼痛</span><br>禁忌：${student.contraindications ? para(student.contraindications) : '沒有記錄'}${String(student.conditions || '').trim() ? `<br>病史、慢性病：${para(student.conditions)}` : ''}${profilePainText ? `<br>疼痛：${esc(profilePainText)}` : ''}</div>`;
+  const alert = `<div class="alert"><span class="t">禁忌與疼痛</span><br>禁忌：${student.contraindications ? para(student.contraindications) : '沒有記錄'}${String(student.conditions || '').trim() ? `<br>病史、慢性病：${para(student.conditions)}` : ''}${String(student.meds || '').trim() ? `<br>用藥：${para(student.meds)}` : ''}${profilePainText ? `<br>疼痛：${esc(profilePainText)}` : ''}</div>`;
 
   const body = `
 <table class="top"><tr><td><h1>訓練紀錄・${esc(student.name)}</h1>${idBits ? `<div class="id">${esc(idBits)}</div>` : ''}</td>
@@ -417,6 +456,7 @@ ${alert}
 <table class="info">
 ${line('一對二', partnerName ? `和 ${esc(partnerName)} 一起上` : '')}
 ${line('本堂小目標', para(session.classGoal))}
+${line('回家功課', para(session.homework))}
 ${line('運動前', vitals)}
 ${line('運動後', after)}
 ${line('今天的狀況', esc(condition))}
@@ -425,7 +465,10 @@ ${line('上課中疼痛', classPain ? esc(classPain) : '沒有')}
 </table>
 ${mapsRow([[images.profilePain, '學生資料標的疼痛'], [images.dayPain, '上課前疼痛'], [images.classPain, '上課中疼痛（各部位最高分）']])}
 <h2>訓練內容</h2>
+${warmupHtml(session, 'before', '課前暖身')}
 ${exercisesHtml(session, apparatus)}
+${cardioHtml(session)}
+${warmupHtml(session, 'after', '課後放鬆')}
 ${session.note ? `<table class="info">${line('備註', para(session.note))}</table>` : ''}
 <h2>評估與計畫</h2>
 <table class="info">

@@ -8,12 +8,13 @@ import {
   weightTrends, volumeSeries, ONE_RM_MAX_REPS, painSeries, overallStatus, bodyCompSummary, painList, painText, setPainMap,
   latestAssessment, problemCountText, problemText, openProblems, PROBLEM_STATUS, canDeleteStudent, classTeacherId, classCountFor, countViewerId, countsSeparately,
   bpHistory, readingText, readingTime, contraText, conditionsText, noneWritten, NO_CONTRA,
-  COMMON_CONDITIONS, hasCondition, toggleCondition, conditionTerms, bookingFrom, CLINIC_LABEL,
+  COMMON_CONDITIONS, hasCondition, toggleCondition, conditionTerms, bookingFrom, CLINIC_LABEL, COMMON_MEDS, medsFlags,
 } from './core.js';
 import { openPainSheet, painScores } from './painsheet.js';
 import { exportPdf } from './print.js';
 import { icon } from './icons.js';
 import { trendChart, volumeChart } from './trend.js';
+import { cardioSeries } from './core.js';
 import { photoSheet, rowMediaStrip } from './photos.js';
 import { termRing, calendarPage, sparkline, painBars, learnedTile, qualityDots } from './charts.js';
 import { bodyMap } from './bodymap.js';
@@ -107,6 +108,17 @@ export function editProfileSheet(student) {
       paint();
       return chip;
     };
+    // The common items stay folded (2026-12-14 使用者: 全部打開太雜亂，沒有病的學生要滑很久才到動作評估):
+    // one small 「常見的」 button opens them; 沒有病史／沒有吃藥 stays beside it.
+    const folded = (label, none, chips) => {
+      const list = h('div', { class: 'chips pf-chips', role: 'group', 'aria-label': label, hidden: true }, ...chips);
+      const toggle = button('常見的 ▾', () => {
+        list.hidden = !list.hidden;
+        toggle.textContent = list.hidden ? '常見的 ▾' : '收起 ▴';
+        toggle.setAttribute('aria-expanded', list.hidden ? 'false' : 'true');
+      }, 'chip-btn pf-more', { 'aria-expanded': 'false' });
+      return h('div', { class: 'stack-xs' }, h('div', { class: 'chips pf-chips' }, none, toggle), list);
+    };
     // Common chronic conditions in one tap each (2026-12-10 使用者); the field keeps whatever else is written.
     const conditionChips = () => {
       const none = noneChip('conditions', conditions, '沒有病史');
@@ -127,8 +139,42 @@ export function editProfileSheet(student) {
       const paint = () => COMMON_CONDITIONS.forEach((name, i) => chips[i].setAttribute('aria-pressed', hasCondition(conditions.value, name) ? 'true' : 'false'));
       conditions.addEventListener('input', paint);
       paint();
-      return h('div', { class: 'chips pf-chips', role: 'group', 'aria-label': '常見的病史，點一下加入' }, none, ...chips);
+      return folded('常見的病史，點一下加入', none, chips);
     };
+    // 用藥 (2026-12-14, v81): blood-pressure and heart medicines make the class remind a reading after exercise,
+    // and the aerobic sheet say the heart-rate zones are only a guide.
+    const meds = textArea('meds', '例如：Concor 5mg 早上、降血壓藥（不知道名字）');
+    const medsHint = h('p', { class: 'muted small field-hint', role: 'status' });
+    const paintMedsHint = () => {
+      const flags = medsFlags(meds.value);
+      medsHint.textContent = flags.slows.length ? '有會壓低心跳的藥：有氧的心跳區間只供參考，上課會提醒量運動後血壓'
+        : flags.bp.length ? '有血壓、心臟藥：上課會提醒量運動後血壓' : '';
+    };
+    meds.addEventListener('input', paintMedsHint);
+    paintMedsHint();
+    const medChips = () => {
+      const chips = COMMON_MEDS.map((name) => button(name, () => {
+        meds.value = toggleCondition(meds.value, name);
+        saveFields({ meds: meds.value });
+        meds.dispatchEvent(new Event('input'));
+      }, 'chip-btn'));
+      const paint = () => COMMON_MEDS.forEach((name, i) => chips[i].setAttribute('aria-pressed', hasCondition(meds.value, name) ? 'true' : 'false'));
+      meds.addEventListener('input', paint);
+      paint();
+      return folded('常見的用藥，點一下加入', noneChip('meds', meds, '沒有吃藥'), chips);
+    };
+    // 出生年、安靜心跳 for the aerobic heart-rate zones (220 − 年齡, 儲備心跳法). Also typed in the 有氧 sheet.
+    const numberField = (key, placeholder, ok) => {
+      const el = h('input', { class: 'input', value: student[key] || '', inputmode: 'numeric', maxlength: 4, placeholder });
+      el.addEventListener('input', () => {
+        const v = Number(el.value.trim());
+        if (!el.value.trim()) saveFields({ [key]: '' });
+        else if (ok(v)) saveFields({ [key]: Math.round(v) });
+      });
+      return el;
+    };
+    const birthYear = numberField('birthYear', '例：1965', (v) => v > 1900 && v <= new Date().getFullYear());
+    const restHr = numberField('restHr', '例：72', (v) => v > 20 && v < 150);
     const figure = h('div', { class: 'pf-figure' });
     const problems = h('div', { class: 'pf-problems' });
     const openPain = () => openPainSheet('學生資料：疼痛部位', {
@@ -368,9 +414,12 @@ export function editProfileSheet(student) {
           h('div', { class: 'pf-body' }, figure,
             h('div', { class: 'stack' },
               field('疼痛與禁忌', '哪裡痛、哪些動作不能做', contra, noneChip('contraindications', contra, '沒有禁忌')),
-              field('病史、慢性病', '常見的點一下，其他的寫在欄位裡', conditions, conditionChips()),
-              afterTick,
-              problems))),
+              // 動作問題 right under 禁忌 (2026-12-14): most students have no illness or medicine to write.
+              problems,
+              field('病史、慢性病', null, conditions, conditionChips()),
+              field('用藥', null, meds, medChips(), medsHint),
+              h('div', { class: 'pf-pair' }, field('出生年（有氧用）', null, birthYear), field('安靜心跳（有氧用）', null, restHr)),
+              afterTick))),
         step('3', '訓練目標', '根據上面 1、2 寫下想達成的事',
           basis,
           field('訓練目標', null, goal))),
@@ -655,7 +704,7 @@ function changeText(change) {
 
 // Volume per class on top, then one chart per exercise: heaviest set, or the estimated 1RM (2026-11-17).
 function weightSheet(history, all) {
-  openSheet('重量趨勢', () => {
+  openSheet(cardioSeries(history).length ? '重量・有氧趨勢' : '重量趨勢', () => {
     const width = Math.min(window.innerWidth, 620) - 48;
     const volumes = volumeSeries(history);
     let metric = 'weight';
@@ -677,22 +726,56 @@ function weightSheet(history, all) {
     };
     draw();
     return h('div', { class: 'stack' },
+      cardioTrend(history, width),
       volumes.length > 0 && volumeChart(volumes, width),
       all.length > 0 && tabs,
       charts);
   }, { wide: true });
 }
 
+// 有氧 (v82): one bar chart, switched between time, distance, MET and heart rate.
+const CARDIO_METRICS = [
+  ['min', '時間', '分', '每堂有氧的總時間'],
+  ['km', '距離', 'km', '跑步機的距離（飛輪不算）'],
+  ['met', 'MET', 'MET', '依時間加權的平均 MET，ACSM 公式估計'],
+  ['hr', '平均心跳', '下/分', '每一列記的心跳平均；有吃降心跳的藥時只供參考'],
+];
+function cardioTrend(history, width) {
+  const series = cardioSeries(history);
+  if (!series.length) return null;
+  let key = 'min';
+  const tabs = h('div', { class: 'segmented' });
+  const chart = h('div');
+  const draw = () => {
+    tabs.replaceChildren(...CARDIO_METRICS.map(([k, label]) => button(label, () => { key = k; draw(); }, 'chip-btn', { 'aria-pressed': String(key === k) })));
+    const [, label, unit, note] = CARDIO_METRICS.find(([k]) => k === key);
+    const points = series.filter((p) => p[key] > 0).map((p) => ({ date: p.date, volume: p[key] }));
+    chart.replaceChildren(points.length
+      ? volumeChart(points, width, { title: `有氧・${label}`, unit, note })
+      : h('p', { class: 'muted' }, `還沒有記${label}。`));
+  };
+  draw();
+  return h('div', { class: 'stack-sm' }, tabs, chart);
+}
+
 function weightCard(history, span) {
   const trends = weightTrends(history, 2);
   const all = weightTrends(history, 12);
-  return card(span, '重量趨勢', null, () => weightSheet(history, all),
+  const cardioRuns = cardioSeries(history).slice(-12);
+  const cardioLatest = cardioRuns.at(-1);
+  return card(span, cardioRuns.length ? '重量・有氧趨勢' : '重量趨勢', null, () => weightSheet(history, all),
   trends.length
     ? h('span', { class: 'series-list' }, trends.map((item) => h('span', { class: 'series-row is-stacked' },
       h('span', { class: 'series-name' }, item.name),
       sparkline(item.points.map((point) => point.weight), `${item.name} 從 ${item.points[0].weight} 到 ${item.points.at(-1).weight} 公斤`),
       h('span', { class: 'series-change' }, item.change > 0 && icon('up'), item.change < 0 && icon('down'), changeText(item.change)))))
-    : h('span', { class: 'card-empty' }, '再上一堂才有趨勢'));
+    : cardioLatest
+      // Only aerobic so far (v82): the latest class's minutes, and where to tap for the change.
+      ? h('span', { class: 'series-list' }, h('span', { class: 'series-row is-stacked' },
+        h('span', { class: 'series-name' }, '有氧'),
+        cardioRuns.length >= 2 && sparkline(cardioRuns.map((p) => p.min), `有氧從 ${cardioRuns[0].min} 分到 ${cardioLatest.min} 分`),
+        h('span', { class: 'series-change' }, `${cardioLatest.min} 分`)))
+      : h('span', { class: 'card-empty' }, '再上一堂才有趨勢'));
 }
 
 const PAIN_WORDS = { up: '上升', down: '下降', same: '持平' };

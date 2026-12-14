@@ -1,6 +1,6 @@
 // Keeps every record in memory for instant reads and writes through to IndexedDB in the background.
-import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS, SEED_DEFAULT_ALTS } from './seed.js';
-import { ownAlternatives, withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, removedExercises, mayEditExercise, exerciseOwner, exerciseSource, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
+import { SEED_EXERCISES, REMOVED_SEEDS, SEED_TAGS, SEED_DEFAULT_ALTS, SEED_ALT_NAMES } from './seed.js';
+import { ownAlternatives, withTorsoGroup, dueForPurge, stampFields, exerciseFor, routeExerciseSave, libraryEntryId, colleagueExercises, removedExercises, mayEditExercise, exerciseOwner, exerciseSource, houseExercise, PERSONAL_OPTION_TYPES, optionVisibleTo } from './core.js';
 
 const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
 
@@ -12,6 +12,9 @@ const REMOVED_IDS = new Set(REMOVED_SEEDS.map((exercise) => exercise.id));
 function withSeedTags(record) {
   const tags = SEED_TAGS.get(record?.id);
   let fresh = tags && !record.tagsEdited ? { ...record, tags } : record;
+  // The English name of a built-in exercise saved before v79 (2026-12-14). Only in memory, like the tags.
+  const altName = SEED_ALT_NAMES.get(record?.id);
+  if (altName && fresh.altName === undefined) fresh = { ...fresh, altName };
   // The default alternatives Claude wrote before 2026-12-01 give way to the teacher's rule (core.js swapOptions).
   const seeded = SEED_DEFAULT_ALTS.get(record?.id);
   if (seeded && fresh.alternatives?.length) {
@@ -119,6 +122,11 @@ export function mayEditSharedExercise(id) {
 export function exerciseMaker(id) {
   const raw = memory.exercises.get(id);
   return { owner: raw ? exerciseOwner(raw, context().staff) : '', editedBy: raw?.editedBy || '', source: raw ? exerciseSource(raw) : '' };
+}
+
+/** Built-in, handout or the first admin's own: offered first when a teacher adds a similar one (2026-12-14). */
+export function isHouseExercise(id) {
+  return houseExercise(memory.exercises.get(id), context().staff);
 }
 
 /** The exercise as stored, without the signed-in teacher's own name or classification. */

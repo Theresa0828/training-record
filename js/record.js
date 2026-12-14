@@ -29,6 +29,10 @@ import { equipmentControl } from './equipment.js';
 import { paramTile, sideMark } from './param.js';
 import { captureForExercise } from './photos.js';
 import { rowMedia } from './core.js';
+import { shownName } from './names.js';
+import { homeworkLine, addHomeworkLine, WARMUP_BEFORE, WARMUP_AFTER, warmupList, toggleWarmup, warmupShort, cardioShort, hasCardio, copyCardio } from './core.js';
+import { openCardioSheet } from './cardio.js';
+import { editAssessment } from './assess.js';
 import { me, team, mine, myPlan, myPlanId, notMineClassView } from './team.js';
 
 const SET_NAMES = ['一', '二', '三', '四', '五'];
@@ -126,10 +130,12 @@ export function openSession(studentId, kind) {
     coachSigned: false,
     studentSignature: null,
     // A plan holding only this class's small goal is used up by this class too (2026-11-26).
-    fromPlan: !!(plan && !plan.used && (plan.rows?.length || plan.classGoal)),
+    fromPlan: !!(plan && !plan.used && (plan.rows?.length || plan.classGoal || plan.cardio?.rows?.length)),
   };
   // 本堂小目標 (2026-11-26): written when planning, shown in class and on the student's report.
   if (plan && !plan.used && plan.classGoal?.trim()) session.classGoal = plan.classGoal.trim();
+  // 排課先排的有氧 (v82): the planned numbers come in as 原本, like 帶入上次.
+  if (plan && !plan.used && hasCardio({ cardio: plan.cardio })) session.cardio = copyCardio(plan.cardio);
   if (student?.demo) session.demo = true;
   if (partner) session.pairWith = partner.id;
   // Who taught it (2026-11-24): the record's teacher and signature, and later who may change the class.
@@ -218,6 +224,9 @@ export function recordView({ studentId, kind, sessionId }) {
   const vitalsPain = h('button', { type: 'button', class: 'vital vital-pain', onclick: () => openDayPain() });
   const vitalsFlags = h('button', { type: 'button', class: 'vital', onclick: () => openDaySheet() });
   const noteButton = h('button', { type: 'button', class: 'vital', onclick: () => openNoteSheet() });
+  // 動作問題 from class (2026-12-14, v80: assessing before or after class took several steps away from the record).
+  // Opens today's assessment, the same one 總覽 opens, so a day never gets two.
+  const problemButton = h('button', { type: 'button', class: 'vital', onclick: () => editAssessment(store.get('students', studentId) || student, null, paintVitals) });
   const undoButton = h('button', { type: 'button', class: 'btn ghost undo', disabled: true, onclick: undo }, icon('undo'), h('span', {}, '復原'));
   const finishButton = editing
     ? h('button', { type: 'button', class: 'btn save-upload', onclick: () => confirmUpload() })
@@ -225,6 +234,10 @@ export function recordView({ studentId, kind, sessionId }) {
   const classChip = h('button', { type: 'button', class: 'class-chip', disabled: editing, onclick: () => (session.clinic ? toast(`${CLINIC_LABEL}不算第幾堂，也不和 Trainge 對帳`) : classNumberSheet(studentId, session, paintClassInfo)) });
   const nextChip = h('button', { type: 'button', class: 'class-chip', onclick: () => nextDateSheet(studentId, paintClassInfo) });
   const guideText = h('span', { class: 'sr-only', role: 'status' });
+  // 暖身・放鬆 (2026-12-14): below the exercises, for what is done before and after them.
+  const warmupButton = h('button', { type: 'button', class: 'grid-extra', onclick: () => openWarmupSheet() });
+  // 有氧 (2026-12-14): treadmill or bike lines in 暖身期／訓練期／緩和期.
+  const cardioButton = h('button', { type: 'button', class: 'grid-extra', onclick: () => openCardioSheet({ session, studentId, previous, persist, onChange: paintExtras }) });
   const addButton = h('button', { type: 'button', class: 'grid-add', 'aria-label': '加入動作', onclick: () => openPicker() }, icon('plus'), h('span', { class: 'grid-add-text' }, '加入動作'));
 
   function setMode(next) {
@@ -598,7 +611,7 @@ export function recordView({ studentId, kind, sessionId }) {
       media ? `影像 ${media}` : '',
     ].filter(Boolean).join('・');
     // Long names get smaller type and a third line rather than being cut off.
-    name.replaceChildren(h('span', { class: `grid-name-text${row.name.length > 26 ? ' is-long' : ''}` }, row.name), meta ? h('span', { class: 'grid-name-meta' }, meta) : '');
+    name.replaceChildren(h('span', { class: `grid-name-text${shownName(row).length > 26 ? ' is-long' : ''}` }, shownName(row)), meta ? h('span', { class: 'grid-name-meta' }, meta) : '');
   }
 
   function paintVitals() {
@@ -640,8 +653,13 @@ export function recordView({ studentId, kind, sessionId }) {
     vitalsFlags.replaceChildren(h('span', { class: 'vital-label' }, '睡眠飲食心情'),
       h('span', { class: 'vital-value' }, marked.length ? marked.join('、') : '都正常'));
     noteButton.classList.toggle('is-marked', false);
-    noteButton.replaceChildren(h('span', { class: 'vital-label' }, '小目標・備註'),
-      h('span', { class: 'vital-value' }, session.classGoal?.trim() || session.note || session.special ? '已寫' : '點這裡寫'));
+    noteButton.replaceChildren(h('span', { class: 'vital-label' }, '小目標・回家功課'),
+      h('span', { class: 'vital-value' }, session.classGoal?.trim() || session.homework?.trim() || session.note || session.special ? '已寫' : '點這裡寫'));
+    const today = (store.get('students', studentId)?.assessments || []).find((a) => a.date === session.date);
+    const open = today ? (today.problems || []).filter((p) => p.status !== 'solved').length : 0;
+    problemButton.replaceChildren(h('span', { class: 'vital-label' }, '動作問題'),
+      h('span', { class: 'vital-value' }, today ? (open ? `今天 ${open} 個` : '今天已評估') : '有評估才點'));
+    problemButton.setAttribute('aria-label', `動作問題：${today ? `今天已評估${open ? `，${open} 個問題` : ''}` : '今天還沒評估'}，點一下${today ? '修改' : '新增'}今天的評估`);
   }
 
   /** Whether the pain to follow is the one next step: after the blood pressure, before the first set (2026-11-27). */
@@ -701,6 +719,7 @@ export function recordView({ studentId, kind, sessionId }) {
     });
     paintVitals();
     paintClassInfo();
+    paintExtras();
     renderPanel();
   }
 
@@ -860,7 +879,7 @@ export function recordView({ studentId, kind, sessionId }) {
   /** The panel's first line: the exercise, the two tabs, and its own buttons, all on one row to leave room for the list. */
   function panelTop(row, sub, tools) {
     return h('div', { class: 'panel-top' },
-      h('div', { class: 'panel-title' }, h('strong', {}, row.name), sub && h('span', { class: 'muted' }, sub),
+      h('div', { class: 'panel-title' }, h('strong', {}, shownName(row)), sub && h('span', { class: 'muted' }, sub),
         // The note written for it when planning (2026-11-26).
         String(row.planNote || '').trim() && h('span', { class: 'panel-note' }, row.planNote.trim())),
       panelTabs(),
@@ -1423,7 +1442,7 @@ export function recordView({ studentId, kind, sessionId }) {
     const history = doneSessions(store.all('sessions'), session.studentId).filter((s) => s.id !== session.id);
     const past = exerciseHistory(row.exerciseId, history);
     const points = row.kind === 'strength' ? exerciseTrend(row.exerciseId, history) : [];
-    openSheet(`${row.name} 過去紀錄`, () => h('div', { class: 'stack' },
+    openSheet(`${shownName(row)} 過去紀錄`, () => h('div', { class: 'stack' },
       points.length > 1 && trendChart(row.name, points, Math.min(window.innerWidth, 620) - 48),
       past.length
         ? past.map(({ date, row: old }) => h('div', { class: 'history-row' },
@@ -1473,8 +1492,77 @@ export function recordView({ studentId, kind, sessionId }) {
     document.querySelector('.sheet .input')?.focus();
   }
 
+  /** 回家功課 (v80): written freely, or a tap on one of today's exercises adds 「橋式 3 組 × 10 下」. Autosaved. */
+  function homeworkField(onChange) {
+    const area = h('textarea', { class: 'input homework-input', placeholder: '例：每天橋式 3 組 × 10 下', 'aria-label': '回家功課，學生看得到' });
+    area.value = session.homework || '';
+    const save = () => { session.homework = area.value; persist(); paintVitals(); onChange?.(); };
+    area.addEventListener('input', save);
+    const chips = session.rows.length ? h('div', { class: 'chips homework-chips', role: 'group', 'aria-label': '從今天的動作加入' },
+      session.rows.map((row) => button(`＋ ${shownName(row)}`, () => {
+        // Written with the name the student report uses (重訓中文、皮拉提斯英文), whatever language the teacher reads.
+        area.value = addHomeworkLine(area.value, homeworkLine(row));
+        save();
+      }, 'chip-btn'))) : null;
+    return h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '回家功課（學生看得到，點動作直接加入）'), chips, area);
+  }
+
+  function paintExtras() {
+    const short = warmupShort(session);
+    warmupButton.classList.toggle('is-marked', !!short);
+    warmupButton.replaceChildren(h('span', { class: 'grid-extra-label' }, '暖身・放鬆'), h('span', { class: 'grid-extra-value' }, short || '有做才點'));
+    const cardio = cardioShort(session.cardio);
+    cardioButton.classList.toggle('is-marked', !!cardio);
+    cardioButton.replaceChildren(h('span', { class: 'grid-extra-label' }, '有氧'), h('span', { class: 'grid-extra-value' }, cardio || '有做才點'));
+  }
+
+  /** 暖身・放鬆 (2026-12-14): one tap per item before and after class, 和上次一樣 in one more, the rest in a note. */
+  function openWarmupSheet() {
+    openSheet('暖身・放鬆', (close) => {
+      const body = h('div', { class: 'stack' });
+      const save = () => { persist(); paintExtras(); };
+      const last = previous && (warmupList(previous, 'before').length || warmupList(previous, 'after').length || previous.warmup?.note) ? previous.warmup : null;
+      const note = h('textarea', { class: 'input', placeholder: '其他、備註，例：跑步機 5 分鐘、滾筒 10 分鐘', 'aria-label': '暖身放鬆的其他項目和備註' });
+      note.value = session.warmup?.note || '';
+      note.addEventListener('input', () => {
+        session.warmup = { before: [], after: [], ...(session.warmup || {}), note: note.value };
+        save();
+      });
+      const group = (part, title, defaults) => {
+        // What this student did before stays offered even when it is not on the list (written by an older copy).
+        const extra = [...warmupList(session, part), ...(last ? warmupList({ warmup: last }, part) : [])].filter((n) => !defaults.includes(n));
+        const names = [...defaults, ...new Set(extra)];
+        const chips = names.map((name) => button(name, () => {
+          toggleWarmup(session, part, name);
+          paint();
+          save();
+        }, 'chip-btn'));
+        const paint = () => names.forEach((name, i) => chips[i].setAttribute('aria-pressed', warmupList(session, part).includes(name) ? 'true' : 'false'));
+        paint();
+        return h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, title), h('div', { class: 'chips warmup-chips', role: 'group', 'aria-label': title }, chips));
+      };
+      const draw = () => {
+        const empty = !warmupList(session, 'before').length && !warmupList(session, 'after').length && !String(session.warmup?.note || '').trim();
+        body.replaceChildren(...[
+          h('p', { class: 'muted' }, '點一下記下，再點一下拿掉；改了會自動儲存。'),
+          empty && !!last && button(`和上次一樣（${[...warmupList({ warmup: last }, 'before'), ...warmupList({ warmup: last }, 'after')].slice(0, 3).join('、') || '備註'}…）`, () => {
+            session.warmup = JSON.parse(JSON.stringify({ before: [], after: [], note: '', ...last }));
+            note.value = session.warmup.note || '';
+            save();
+            draw();
+          }, 'big'),
+          group('before', '課前暖身', WARMUP_BEFORE),
+          group('after', '課後放鬆', WARMUP_AFTER),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '其他、備註'), note),
+          button('完成', close, 'big primary')].filter(Boolean));
+      };
+      draw();
+      return body;
+    });
+  }
+
   function openNoteSheet() {
-    openSheet('小目標與備註', (close) => {
+    openSheet('小目標、回家功課與備註', (close) => {
       const goal = h('textarea', { class: 'input class-goal-input', placeholder: '例：深蹲時膝蓋對準腳尖', 'aria-label': '本堂小目標，學生看得到' });
       goal.value = session.classGoal || '';
       const special = h('input', { class: 'input', value: session.special || '', placeholder: '特殊狀況', 'aria-label': '特殊狀況' });
@@ -1494,6 +1582,7 @@ export function recordView({ studentId, kind, sessionId }) {
       return h('div', { class: 'stack' },
         h('p', { class: 'muted' }, '改了會自動儲存。可以直接用 Apple Pencil 在框內手寫，iPad 會轉成文字。'),
         h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '本堂小目標（學生看得到）'), goal),
+        homeworkField(),
         h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '特殊狀況和備註（學生看不到）'), special, note),
         button('完成', close, 'big primary'));
     });
@@ -1519,6 +1608,7 @@ export function recordView({ studentId, kind, sessionId }) {
       return h('div', { class: 'stack-lg' },
         afterSlot,
         h('div', { class: 'stack' }, h('div', { class: 'stepper-label' }, '下次上課'), nextDateControl(studentId, paintClassInfo)),
+        homeworkField(),
         h('div', { class: 'stack' }, h('div', { class: 'stepper-label' }, '下次要注意的事'), notes),
         h('div', { class: 'stack no-select' },
           h('div', { class: 'stepper-label' }, `教練簽名：${coachSignature ? '已帶入' : '已帶入姓名（可到設定存手寫簽名）'}`),
@@ -1552,12 +1642,15 @@ export function recordView({ studentId, kind, sessionId }) {
   function paintBanner() {
     const warn = warnLine(student) || student.nextNotes;
     const goal = String(session.classGoal || '').trim();
-    banner.hidden = !warn && !goal;
+    // Last class's homework, to ask how it went (v80).
+    const lastHomework = String(previous?.homework || '').trim().replace(/\n+/g, '、');
+    banner.hidden = !warn && !goal && !lastHomework;
     banner.replaceChildren(icon(warn ? 'warn' : 'star'),
       h('div', {},
         warnLine(student) && h('p', {}, warnLine(student)),
         student.nextNotes && h('p', {}, `注意：${student.nextNotes}`),
-        goal && h('p', { class: 'banner-goal' }, `小目標：${goal}`)));
+        goal && h('p', { class: 'banner-goal' }, `小目標：${goal}`),
+        lastHomework && h('p', { class: 'banner-homework' }, `上次回家功課：${lastHomework}`)));
   }
   paintBanner();
 
@@ -1573,14 +1666,15 @@ export function recordView({ studentId, kind, sessionId }) {
         undoButton,
         finishButton)),
     banner,
-    h('div', { class: 'vitals' }, vitalsBp, vitalsHr, vitalsAfter, vitalsPain, vitalsFlags, noteButton),
+    h('div', { class: 'vitals' }, vitalsBp, vitalsHr, vitalsAfter, vitalsPain, vitalsFlags, noteButton, problemButton),
     guideText,
     h('div', { class: 'record-main' },
       h('div', { class: 'grid' },
         h('div', { class: 'grid-head' },
           addButton,
           SET_NAMES.map((n) => h('span', {}, `第${n}組`))),
-        tableBody),
+        tableBody,
+        h('div', { class: 'grid-extras' }, warmupButton, cardioButton)),
       panel));
 
   tableBody.parentElement.style.setProperty('--rows', String(Math.max(session.rows.length, 1)));

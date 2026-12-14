@@ -331,7 +331,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 .guide .icon { color: var(--primary-text); }
 .guide-text { flex: 1; font-size: 16px; line-height: 1.35; }
 .guide.is-new .guide-text { animation: guide-in .24s var(--ease); }
-.vitals { display: grid; grid-template-columns: 1fr .95fr .95fr 1.05fr 1fr 1fr; gap: 8px; padding: 8px 12px; }
+/* 小目標・回家功課 (2026-12-14) needs the widest column to stay on one line on an iPad mini held upright. */
+.vitals { display: grid; grid-template-columns: .95fr .95fr .8fr 1fr 1.05fr 1.3fr .85fr; gap: 8px; padding: 8px 12px; }
+@media (min-width: 641px) { .vitals .vital { padding-inline: 10px; } .vitals .vital-label { white-space: nowrap; } }
 .vital {
   display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 12px; background: var(--surface); border: 0; border-radius: 16px; box-shadow: var(--card-shadow); overflow: hidden;
   color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: pan-x pan-y; min-width: 0; transition: transform .12s var(--ease);
@@ -701,8 +703,8 @@ h1 small, .stepper-value small { font-weight: 400; }
   .grid-name { padding-inline: 6px; }
   .grid-name-text { font-size: 13px; overflow-wrap: break-word; }
   .cell span + span { border-left: 0; border-top: 1px solid var(--line); height: auto; width: 70%; }
-  /* Six buttons do not fit one phone line: three and three. */
-  .vitals { padding-inline: 8px; gap: 4px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Seven buttons do not fit one phone line: four and three (v80 added 動作問題). */
+  .vitals { padding-inline: 8px; gap: 4px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .vital { flex-direction: column; gap: 0; padding: 3px 8px; }
   .chips-11 { grid-template-columns: repeat(6, 1fr); }
   .chips-10 { grid-template-columns: repeat(5, 1fr); }
@@ -1795,8 +1797,8 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 @keyframes wk-rise { from { opacity: .4; transform: translateY(12px); } }
 @keyframes wk-grow { from { transform: scaleX(0); } }
 @keyframes wk-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.week .wk-missed, .week .wk-tile.is-button, .week .wk-chip, .week .wk-row, .week .wk-now, .week .wk-step, .week .wk-back, .week .wk-scope-btn, .week .wk-link { transition: transform .3s cubic-bezier(.3, 1.8, .5, 1), background-color .15s, color .15s; }
-.week .wk-missed:active, .week .wk-tile.is-button:active, .week .wk-chip:active, .week .wk-row:active, .week .wk-now:active:not(.is-clear), .week .wk-step:active:not(:disabled), .week .wk-back:active, .week .wk-scope-btn:active, .week .wk-link:active { transform: scale(.95); }
+.week .wk-missed, .week .wk-tile.is-button, .week .wk-tbtn, .week .wk-chip, .week .wk-row, .week .wk-now, .week .wk-step, .week .wk-back, .week .wk-scope-btn, .week .wk-link { transition: transform .3s cubic-bezier(.3, 1.8, .5, 1), background-color .15s, color .15s; }
+.week .wk-missed:active, .week .wk-tile.is-button:active, .week .wk-tbtn:active, .week .wk-chip:active, .week .wk-row:active, .week .wk-now:active:not(.is-clear), .week .wk-step:active:not(:disabled), .week .wk-back:active, .week .wk-scope-btn:active, .week .wk-link:active { transform: scale(.95); }
 .wk-label { font-size: 16px; font-weight: 500; color: var(--muted); }
 .wk-value { display: flex; align-items: baseline; gap: 4px; }
 .wk-value b { font-size: 44px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1841,6 +1843,22 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .wk-table thead th { font-size: 13px; font-weight: 400; color: var(--muted); }
 .wk-table tbody th { font-weight: 500; }
 .wk-table tr:last-child > * { border-bottom: 0; }
+/* 每位老師的趨勢 (v83): the name is a button with a small line of active students; the sheet has three lines. */
+.btn.wk-tbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; margin: -6px -8px; padding: 4px 8px; border-radius: 12px; background: transparent; box-shadow: none; font: inherit; font-weight: 500; color: var(--fg); text-align: left; }
+.wk-tbtn .icon { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.wk-tname { min-width: 0; }
+.wk-mini { width: 56px; height: 20px; flex: none; overflow: visible; }
+.wk-mini-line { fill: none; stroke: #6C809A; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wk-tt { display: grid; gap: 14px; }
+.wk-tt-readout { text-align: left; font-size: 16px; }
+.wk-tt-row { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wk-tt-row:last-of-type { border-bottom: 0; }
+.wk-tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wk-tt-head .wk-value b { font-size: 28px; }
+.wk-tt .wk-spark { max-height: none; }
+/* Stretched wider than the page's line, a non-scaling stroke would cut the draw-in dash (#304) into pieces. */
+.wk-tt .wk-spark-line { vector-effect: none; stroke-width: 1.5; }
+.wk-tt-axis { display: flex; justify-content: space-between; padding: 0 2%; font-size: 13px; color: var(--muted); }
 .wk-now { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; width: 100%; min-height: 72px; padding: 14px 18px; text-align: left; border: 0; border-radius: 24px; background: var(--next-soft, var(--soft)); color: var(--fg); box-shadow: var(--card-shadow), inset 0 0 0 1.5px var(--primary); font: inherit; cursor: pointer; }
 .wk-now .icon { grid-row: 1 / span 3; grid-column: 2; }
 .wk-now-label { font-size: 13px; font-weight: 500; color: var(--primary-text); }
@@ -1871,6 +1889,9 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
   .wk-value small, .wk-label { font-size: 13px; }
   .wk-range { font-size: 16px; }
   .wk-table th, .wk-table td { padding: 8px 3px; font-size: 13px; }
+  /* A phone has no room for the small line: the name and the arrow still open the trend. */
+  .wk-mini { display: none; }
+  .btn.wk-tbtn { gap: 2px; margin: -6px -4px; padding: 4px; }
 }
 /* 病史 chips under the field (v71): 沒有病史 first, then the common conditions. */
 .pf-chips { margin-top: 2px; }
@@ -1880,3 +1901,84 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .unit-switch { display: inline-flex; gap: 2px; padding: 2px; margin: -6px 0; border-radius: 12px; background: var(--soft); }
 .unit-switch-btn { min-height: 40px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 16px; font-weight: 400; cursor: pointer; touch-action: manipulation; }
 .unit-switch-btn[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: 0 1px 2px rgba(54, 49, 31, .12); }
+
+/* v79 (2026-12-14): 動作名稱用中文或英文, 動作庫已經有相似的, 重訓的墊上動作 */
+.library-kinds-row .name-lang { flex: 0 0 auto; display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: auto; flex-wrap: nowrap; }
+.library-kinds-row .name-lang .chip-btn { min-height: 48px; font-size: 14px; padding-inline: 12px; }
+.similar-box { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--next); border-radius: 16px; background: var(--surface); }
+.similar-title { margin: 0; font-weight: 500; }
+.similar-list { display: grid; gap: 8px; }
+.similar-item { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.similar-name { display: grid; min-width: 0; }
+.similar-item .btn { min-height: 44px; flex: 0 0 auto; }
+.mat-block summary { cursor: pointer; list-style: none; }
+.mat-block summary::-webkit-details-marker { display: none; }
+.mat-block summary h3 { display: inline; }
+.mat-block summary h3::after { content: ' ▾'; color: var(--muted); }
+.mat-block[open] summary h3::after { content: ' ▴'; }
+
+/* v80 (2026-12-14): 回家功課, 上課中的動作問題 */
+.banner-homework { color: var(--fg); }
+.homework-chips { margin-bottom: 6px; }
+.homework-chips .chip-btn { min-height: 44px; }
+.rp-homework { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 16px; }
+.rp-homework h3 { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rp-homework h3 .icon { width: 18px; height: 18px; color: var(--primary-text); }
+.rp-homework-list { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; font-size: 20px; line-height: 1.4; }
+@media (max-width: 640px) { .rp-homework { grid-template-columns: minmax(0, 1fr); } }
+
+/* v81 (2026-12-14): 暖身・放鬆 and 有氧, under the exercises */
+.grid-extras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.grid-extra { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; color: inherit; font: inherit; cursor: pointer; touch-action: pan-x pan-y; }
+.grid-extra:active { transform: scale(.97); }
+.grid-extra-label { font-size: 13px; color: var(--muted); }
+.grid-extra-value { font-size: 16px; font-weight: 500; }
+.grid-extra.is-marked { border-color: var(--done, var(--line)); }
+.grid-extra.is-marked .grid-extra-value { color: var(--primary-text); }
+.warmup-chips { gap: 8px; }
+.cardio { display: grid; gap: 14px; }
+.cardio-info { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cardio-info .icon { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.cardio-info-text { font-size: 16px; }
+.cardio-meds { padding: 8px 12px; border: 1px solid var(--alert); border-radius: 12px; background: var(--surface); color: var(--alert); font-size: 13px; }
+.cardio-list { display: grid; gap: 10px; max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; padding: 3px; margin: -3px; }
+.cardio-phase { display: grid; gap: 6px; }
+.cardio-phase-head { display: flex; align-items: center; gap: 8px; }
+.cardio-phase-title { font-size: 16px; font-weight: 700; min-width: 56px; }
+.cardio-line-btn { display: grid; grid-template-columns: 76px minmax(0, 1.6fr) 70px minmax(0, 1fr) 64px; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; color: inherit; font: inherit; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cardio-line-btn.is-work { background: var(--next-soft); }
+.cardio-line-btn.is-on { border-color: var(--next); box-shadow: 0 0 0 2px var(--next); }
+.cardio-line-btn:active { transform: scale(.99); }
+.cl-tag { font-size: 13px; color: var(--muted); }
+.cl-load { font-size: 16px; font-weight: 500; }
+.cl-time, .cl-rpe { font-size: 16px; }
+.cl-hr { font-size: 16px; color: var(--muted); }
+.cl-hr.zone-mid, .cl-hr.zone-high { color: var(--fg); font-weight: 700; }
+.cl-hr.zone-over { color: var(--alert); font-weight: 700; }
+.cardio-editor { display: grid; gap: 10px; padding: 12px; background: var(--surface); border-radius: 20px; box-shadow: var(--card-shadow); }
+.cardio-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+.cardio-editor-title { font-size: 20px; font-weight: 700; }
+.cardio-params { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cardio-zone { min-height: 24px; text-align: center; font-size: 16px; color: var(--muted); }
+.cardio-zone.zone-low { color: var(--muted); font-weight: 700; }
+.cardio-zone.zone-mid { color: var(--primary-text); font-weight: 700; }
+.cardio-zone.zone-high { color: var(--fg); font-weight: 700; }
+.cardio-zone.zone-over { color: var(--alert); font-weight: 700; }
+.cardio-rpe.is-borg .chip-btn { min-width: 40px; padding-inline: 6px; }
+.cardio-actions { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+.cardio-interval { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 16px; }
+.cardio-summary { font-size: 20px; font-weight: 700; }
+.cl-reading { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+.cl-reading.is-alert, .cardio-reading.is-alert .cardio-reading-value, .cardio-reading-flag { color: var(--alert); }
+.cardio-reading { display: grid; align-content: start; gap: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 48px; }
+.cardio-reading.is-alert { border-color: var(--alert); }
+.cardio-reading-value { font-size: 20px; font-weight: 700; text-align: center; }
+.cardio-reading-flag { font-size: 13px; text-align: center; }
+.cardio-hr-more { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--soft); border-radius: 12px; }
+.seg .seg-btn { min-height: 44px; padding: 4px 14px; border: 0; border-radius: 10px; background: none; font: inherit; color: var(--muted); box-shadow: none; }
+.seg .seg-btn[aria-pressed="true"] { background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: var(--card-shadow); }
+@media (max-width: 640px) {
+  .cardio-line-btn { grid-template-columns: 1fr auto; }
+  .cardio-params { grid-template-columns: 1fr; }
+}

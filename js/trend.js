@@ -114,7 +114,9 @@ function changeText(change, unit) {
 }
 
 /** Training volume per class as thin bars; tapping a bar names its class. */
-export function volumeChart(points, available = Math.min(window.innerWidth, 760) - 64) {
+// opts (v82, 有氧): the same bars for another number per class, with its own title, unit and note.
+export function volumeChart(points, available = Math.min(window.innerWidth, 760) - 64, opts = {}) {
+  const { title = '每堂訓練量', unit = 'kg', note = '每組重量 × 次數加總，彈力帶與皮拉提斯不算' } = opts;
   const width = available;
   const { high, ticks } = trendScale([0, ...points.map((p) => p.volume)]);
   const plot = width - LEFT - RIGHT;
@@ -122,9 +124,9 @@ export function volumeChart(points, available = Math.min(window.innerWidth, 760)
   const barWidth = Math.max(6, Math.min(28, slot * 0.6));
   const y = (v) => TOP + (1 - v / high) * (HEIGHT - TOP - BOTTOM);
   const base = y(0);
-  const label = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v));
-  const describe = (p) => `${shortDate(p.date)}：${p.volume.toLocaleString()} kg`;
-  const chart = svg('svg', { viewBox: `0 0 ${width} ${HEIGHT}`, class: 'trend-chart', role: 'group', 'aria-label': `每堂訓練量，${points.map(describe).join('，')}` });
+  const label = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v * 10) / 10));
+  const describe = (p) => `${shortDate(p.date)}：${p.volume.toLocaleString()} ${unit}`;
+  const chart = svg('svg', { viewBox: `0 0 ${width} ${HEIGHT}`, class: 'trend-chart', role: 'group', 'aria-label': `${title}，${points.map(describe).join('，')}` });
   for (const tick of ticks) {
     chart.append(
       svg('line', { x1: LEFT, x2: width - RIGHT, y1: y(tick), y2: y(tick), class: 'trend-grid' }),
@@ -161,9 +163,9 @@ export function volumeChart(points, available = Math.min(window.innerWidth, 760)
   select(points.length - 1);
   return h('section', { class: 'trend-card' },
     h('div', { class: 'trend-head' },
-      h('h3', { class: 'trend-name' }, '每堂訓練量'),
-      h('span', { class: 'trend-now' }, last.volume.toLocaleString(), h('small', {}, ' kg'))),
-    h('p', { class: 'trend-change' }, '每組重量 × 次數加總，彈力帶與皮拉提斯不算'),
+      h('h3', { class: 'trend-name' }, title),
+      h('span', { class: 'trend-now' }, last.volume.toLocaleString(), h('small', {}, ` ${unit}`))),
+    h('p', { class: 'trend-change' }, note),
     chart,
     readout);
 }

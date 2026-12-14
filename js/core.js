@@ -589,6 +589,9 @@ export function readingTime(reading) {
  */
 export function afterDue(student, session) {
   if (student?.afterBp) return '學生資料有勾「運動後要量血壓」';
+  // Blood-pressure and heart medicines (2026-12-14 使用者): as if 運動後要量血壓 were ticked, the profile left as it is.
+  const meds = medsFlags(student?.meds);
+  if (meds.slows.length || meds.bp.length) return '有吃血壓、心臟藥';
   if (session && (session.bpSys || session.bpDia) && isBpFlagged(session.bpSys, session.bpDia)) return '上課前血壓偏高';
   return '';
 }
@@ -673,6 +676,58 @@ export function isTimed(row) {
 /** 秒 for a timed row, 下 otherwise. */
 export function repsUnit(row) {
   return isTimed(row) ? '秒' : '下';
+}
+
+/**
+ * One line of 回家功課 from a row of today's class (2026-12-14, v80: a teacher wished for homework in 回報使用問題):
+ * 「橋式 3 組 × 10 下」. The reps are the last set done, else the plan.
+ */
+// 暖身、放鬆 (2026-12-14 使用者: 上課前後的徒手暖身、滾筒放鬆不知道記在哪裡). One tap each; anything else is written in
+// the note. The lists are Claude's, to be confirmed by the user.
+export const WARMUP_BEFORE = ['滾筒 胸椎', '滾筒 臀部', '滾筒 大腿前側', '滾筒 大腿外側', '滾筒 小腿', '貓牛式', '死蟲',
+  '臀橋', '髖關節繞圈', '肩胛活動', '動態伸展', '呼吸練習'];
+export const WARMUP_AFTER = ['滾筒 背部', '滾筒 臀部', '滾筒 大腿外側', '伸展 大腿前側', '伸展 大腿後側', '伸展 臀部',
+  '伸展 小腿', '伸展 胸', '伸展 髖屈肌', '筋膜球', '呼吸放鬆'];
+/** What was ticked before ('before') or after ('after') the class. */
+export function warmupList(session, part) {
+  const list = session?.warmup?.[part];
+  return Array.isArray(list) ? list.filter(Boolean) : [];
+}
+/** Tick or untick one item; the order they were tapped is kept. */
+export function toggleWarmup(session, part, name) {
+  const warmup = { before: [], after: [], note: '', ...(session.warmup || {}) };
+  const list = warmupList(session, part);
+  warmup[part] = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];
+  session.warmup = warmup;
+  return session;
+}
+/** 暖身、放鬆 in one line each for 過去紀錄 and the PDF: ['暖身：滾筒 胸椎、貓牛式', '放鬆：伸展 胸'], note last. */
+export function warmupLines(session) {
+  const before = warmupList(session, 'before');
+  const after = warmupList(session, 'after');
+  const note = String(session?.warmup?.note || '').trim();
+  return [before.length && `暖身：${before.join('、')}`, after.length && `放鬆：${after.join('、')}`, note && `暖身放鬆備註：${note}`].filter(Boolean);
+}
+/** The short value under the 暖身・放鬆 button: 「暖身 2・放鬆 1」, or '' when nothing is written. */
+export function warmupShort(session) {
+  const before = warmupList(session, 'before').length;
+  const after = warmupList(session, 'after').length;
+  const note = String(session?.warmup?.note || '').trim();
+  const parts = [before && `暖身 ${before}`, after && `放鬆 ${after}`].filter(Boolean);
+  return parts.length ? parts.join('・') : note ? '已寫' : '';
+}
+
+export function homeworkLine(row, name = row?.name) {
+  const sets = row?.sets || [];
+  const done = [...sets].reverse().find((set) => set.done && Number(set.reps) > 0);
+  const reps = Number(done?.reps) || Number(sets[0]?.planReps) || Number(sets[0]?.reps) || 0;
+  return `${name || ''} ${sets.length || 1} 組${reps ? ` × ${reps} ${repsUnit(row)}` : ''}`.trim();
+}
+/** Adds a line to the homework text unless it is there already. */
+export function addHomeworkLine(text, line) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!line || lines.includes(line.trim())) return lines.join('\n');
+  return [...lines, line.trim()].join('\n');
 }
 
 /** 秒數 or 次數, the name of the box. */
@@ -1127,7 +1182,7 @@ export function canDeleteStudent(staff, me) {
  * Records from before colleagues: an exercise without `by` (not built-in) is the first admin's, and the pinned,
  * removed and alternatives stored on the shared records are the first admin's too, until they change them.
  */
-export const OVERRIDE_FIELDS = ['name', 'group', 'groups', 'tags'];
+export const OVERRIDE_FIELDS = ['name', 'altName', 'group', 'groups', 'tags'];
 
 /** 'builtin' (starter strength and sample exercises), 'handout' (from a Pilates handout) or 'own' (made by a teacher). */
 export function exerciseSource(exercise) {
@@ -1158,6 +1213,18 @@ export function optionVisibleTo(option, who, staff) {
 }
 
 /** Who made an exercise: a colleague's id, or '' for built-in and handout exercises. */
+/**
+ * The house library (2026-12-14 the user: suggest what I set up first, then other teachers', so everyone names the same
+ * movement the same way): built-in and handout exercises, and the first admin's own, which includes everything made
+ * before colleagues.
+ */
+export function houseExercise(exercise, staff) {
+  if (!exercise) return false;
+  if (exerciseSource(exercise) !== 'own') return true;
+  const first = firstAdminId(staff || []);
+  return !first || exerciseOwner(exercise, staff || []) === first;
+}
+
 export function exerciseOwner(exercise, staff) {
   if (!exercise || exerciseSource(exercise) !== 'own') return '';
   return exercise.by || firstAdminId(staff);
@@ -1344,7 +1411,7 @@ const FIELD_PARTS = {
   name: '姓名', aliases: '日曆其他寫法', traingeOwner: 'Trainge 課程掛在誰名下', birthday: '生日', job: '生活與運動', sports: '生活與運動', dailyNeeds: '生活與運動',
   contraindications: '疼痛與禁忌', pain: '疼痛與禁忌', conditions: '病史、慢性病', goal: '訓練目標', nextNotes: '下次要注意', assessments: '動作問題',
   bodyComp: '身體組成', packageSize: '第幾堂', classStart: '第幾堂', classCount: '第幾堂', nextClassDate: '下次上課',
-  nextClassTime: '下次上課', archived: '封存', afterBp: '運動後要量血壓',
+  nextClassTime: '下次上課', archived: '封存', afterBp: '運動後要量血壓', meds: '用藥', birthYear: '出生年', restHr: '安靜心跳',
 };
 
 /** The parts of the student details a log entry changed, each once: ['訓練目標', '疼痛與禁忌']. */
@@ -2049,7 +2116,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v78';
+export const APP_VERSION = 'v83';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -2621,7 +2688,57 @@ const squeeze = (text) => String(text || '').toLowerCase().replace(/\s+/g, '');
 export function searchExercises(items, query) {
   const wanted = squeeze(query);
   if (!wanted) return items;
-  return items.filter((item) => [item.name, ...exerciseGroups(item), ...(item.tags?.patterns || []), ...(item.aliases || [])].some((text) => squeeze(text).includes(wanted)));
+  return items.filter((item) => [item.name, item.altName, ...exerciseGroups(item), ...(item.tags?.patterns || []), ...(item.aliases || [])].some((text) => squeeze(text).includes(wanted)));
+}
+
+// 動作名稱用中文或英文 (2026-12-14 the user: 每位老師自己選，全部畫面一起換). An exercise keeps `name` as written and
+// `altName`, its name in the other language. '' shows the name as written in the library.
+export const NAME_LANGS = [['', '照動作庫寫的'], ['zh', '中文'], ['en', '英文']];
+const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+/** The exercise's name in the language chosen: the one of name / altName written in it, else the name as written. */
+export function exerciseNameIn(exercise, lang) {
+  const name = exercise?.name || '';
+  if (!lang) return name;
+  const wanted = [name, exercise?.altName || ''].find((text) => text.trim() && CJK.test(text) === (lang === 'zh'));
+  return wanted ? wanted.trim() : name;
+}
+
+// Words that change nothing about which movement it is, so 「啞鈴 深蹲」 still finds 深蹲.
+const NAME_NOISE = /(?:啞鈴|槓鈴|壺鈴|彈力帶|繩索|機械|器械|徒手|單手|雙手|單臂|雙臂|單腳|雙腳|單腿|雙腿|單側|雙側|dumbbell|barbell|kettlebell|band|cable|machine|single[- ]?(?:arm|leg)|db|bb|kb|[\s\-_.,，、・·'’()（）])/gi;
+const nameKey = (text) => String(text || '').toLowerCase().replace(NAME_NOISE, '');
+function bigrams(text) {
+  const out = new Set();
+  for (let i = 0; i < text.length - 1; i++) out.add(text.slice(i, i + 2));
+  return out;
+}
+function nameCloseness(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length >= 2 && long.includes(short)) return 0.9;
+  const x = bigrams(a);
+  const y = bigrams(b);
+  if (!x.size || !y.size) return 0;
+  let both = 0;
+  for (const pair of x) if (y.has(pair)) both += 1;
+  return (2 * both) / (x.size + y.size);
+}
+/**
+ * Exercises already in the library whose name is close to the one being added (2026-12-14 the user: teachers keep
+ * adding exercises the library already has). Compares name, altName and aliases, leaving out equipment words; the
+ * closest first, at most `limit`. `rank` puts some first whatever their closeness (0 before 1): the house library
+ * before other teachers' (2026-12-14).
+ */
+export function similarExercises(name, items, limit = 3, rank = () => 0) {
+  const wanted = nameKey(name);
+  if (wanted.length < 2) return [];
+  return (items || [])
+    .filter((item) => item && !item.deleted)
+    .map((item) => ({ item, score: Math.max(...[item.name, item.altName, ...(item.aliases || [])].filter(Boolean).map((text) => nameCloseness(wanted, nameKey(text))), 0) }))
+    .filter((match) => match.score >= 0.5)
+    .sort((a, b) => rank(a.item) - rank(b.item) || b.score - a.score || a.item.name.length - b.item.name.length)
+    .slice(0, limit)
+    .map((match) => match.item);
 }
 
 /** The quick list: the ones the teacher pinned, then the most used. */
@@ -3064,7 +3181,7 @@ export function reportRows(session, history, find = () => null) {
       sideParts: sidesParts(row),
       sets: done.length,
       rpe: row.rpe || null,
-      // Each set when they differ (6・7・8); the bar shows the hardest.
+      // Each set when they differ (6・7・8); the bar shows the average (v79).
       rpeEach: rpeText(row, '').includes('・') ? rpeText(row, '') : '',
     };
   });
@@ -3078,7 +3195,7 @@ export function reportRegions(rows) {
 }
 
 // 每一組各記 RPE (2026-12-10 呂旻蔚回報「希望每一組的 RPE 可以獨立開來」): each set keeps its own set.rpe.
-// row.rpe stays as the exercise's effort, the hardest set, so the status rules, the student report and an iPad
+// row.rpe stays as the exercise's effort, the average of the sets (2026-12-10 the user; v79, before the hardest set), so the status rules, the student report and an iPad
 // still on an older version read it as before (docs/整體狀態判斷.md). A row from before has only row.rpe.
 export function setRpes(row) {
   return (row?.sets || []).map((set) => (Number(set?.rpe) > 0 ? Number(set.rpe) : null));
@@ -3086,14 +3203,14 @@ export function setRpes(row) {
 export function hasSetRpe(row) {
   return setRpes(row).some(Boolean);
 }
-/** Sets one set's effort (null clears it) and keeps row.rpe as the hardest set. */
+/** Sets one set's effort (null clears it) and keeps row.rpe as the average of the sets marked, to one decimal. */
 export function setSetRpe(row, index, value) {
   const set = row?.sets?.[index];
   if (!set) return;
   if (value) set.rpe = value;
   else delete set.rpe;
   const all = setRpes(row).filter(Boolean);
-  row.rpe = all.length ? Math.max(...all) : null;
+  row.rpe = all.length ? Math.round((all.reduce((sum, v) => sum + v, 0) / all.length) * 10) / 10 : null;
 }
 /** The next set still without an effort, after the one given; -1 when every set has one. */
 export function nextSetWithoutRpe(row, from) {
@@ -3980,9 +4097,23 @@ export function weekTrend({ bookings, students, monday, today, now = '23:59', we
     // Weeks over before 2026/11/2 are left out; the week it falls in is the first.
     if (addDays(start, 6) < STATS_START) continue;
     const stats = weekStats({ bookings, students, monday: start, today, now });
-    points.push({ monday: start, students: stats.students, classes: stats.classes + stats.later, leave: stats.leave });
+    points.push({ monday: start, students: stats.students, classes: stats.classes + stats.later, leave: stats.leave, leaveRate: stats.leaveRate });
   }
   return points;
+}
+
+/**
+ * 每位老師的趨勢 (2026-12-14 the user: 全部老師 下方每位老師的統計也要可以看趨勢圖): the same weeks as weekTrend, from
+ * each teacher's own bookings, so a week of a teacher's line is that teacher's row in weekStats. Keyed by teacherId.
+ */
+export function teacherTrends({ bookings, students, monday, today, now = '23:59', weeks = TREND_WEEKS }) {
+  const byTeacher = new Map();
+  for (const b of bookings || []) {
+    const id = b.teacherId || '';
+    if (!byTeacher.has(id)) byTeacher.set(id, []);
+    byTeacher.get(id).push(b);
+  }
+  return new Map([...byTeacher].map(([id, list]) => [id, weekTrend({ bookings: list, students, monday, today, now, weeks })]));
 }
 
 /**
@@ -4204,4 +4335,282 @@ export function expiringTickets({ accounts = [], links = new Map(), students = [
     out.push({ student, left: a.left, expires: a.expires, days, course: a.name });
   }
   return out.sort((x, y) => x.days - y.days || y.left - x.left);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 有氧 (2026-12-14, v81). Two teachers' answers and another therapist's treadmill tool (docs/同事需求回覆.md):
+// 暖身期／訓練期／緩和期 each with lines; intervals as work and rest lines; the heart rate shows its zone at once.
+// Formulas: 220 − age, heart-rate reserve (Karvonen), ACSM walking and running. Estimates only, said on the page.
+
+export const CARDIO_PHASES = [['warm', '暖身期'], ['main', '訓練期'], ['cool', '緩和期']];
+export const CARDIO_MACHINES = { treadmill: '跑步機', bike: '飛輪' };
+// Notes tapped on a line (腳酸、膝蓋痛、腰痛 from the treadmill tool; 胸悶、頭暈、說話測試 from the teachers).
+export const CARDIO_NOTES = ['腳酸', '腳痛', '膝蓋痛', '腰痛', '胸悶', '頭暈', '很喘'];
+// 說話測試 (兩位老師都要): its own three answers, kept per line as row.talk.
+export const TALK_TEST = [['full', '可以完整說話'], ['short', '只能說短句'], ['none', '說不出話']];
+export function talkText(row) {
+  return (TALK_TEST.find(([key]) => key === row?.talk) || [])[1] || '';
+}
+/** Every heart rate written on a line: the main one and the ones taken again later (每隔幾分鐘記一次). */
+export function lineHeartRates(row) {
+  return [row?.hr, ...(Array.isArray(row?.hrMore) ? row.hrMore : [])].map((v) => Number(v)).filter((v) => v > 0);
+}
+/** The blood pressure and oxygen written on a line: 「血壓 132/84・血氧 97%」, with what to mark. */
+export function lineReading(row) {
+  const sys = Number(row?.sys) || 0, dia = Number(row?.dia) || 0, spo2 = Number(row?.spo2) || 0;
+  const bp = sys || dia ? `血壓 ${sys || '—'}/${dia || '—'}` : '';
+  return {
+    text: [bp, spo2 ? `血氧 ${spo2}%` : ''].filter(Boolean).join('・'),
+    high: (sys || dia) ? isBpFlagged(sys, dia) : false,
+    lowO2: spo2 > 0 && spo2 < 95,
+  };
+}
+// Effort on the 0–10 scale used everywhere else, or Borg 6–20; each teacher picks (2026-12-14 使用者).
+export const RPE_SCALES = { 10: { min: 0, max: 10, label: '0–10' }, 20: { min: 6, max: 20, label: '6–20' } };
+
+const num = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+
+/** Age on a day, from 出生年 and, when written, the 4-digit 生日 (月日). null without a birth year. */
+export function ageOn(student, day = dateKey()) {
+  const year = num(student?.birthYear);
+  if (!year || year < 1900) return null;
+  const [y, m, d] = String(day).split('-').map(Number);
+  let age = y - year;
+  const bd = String(student?.birthday || '');
+  if (/^\d{4}$/.test(bd) && (m * 100 + d) < Number(bd)) age -= 1;
+  return age > 0 && age < 120 ? age : null;
+}
+export function maxHr(age) {
+  return age ? 220 - age : null;
+}
+/** Where a heart rate sits in the reserve, in % (not rounded), or null when something is missing. */
+export function hrrPercent(hr, rest, max) {
+  const h = num(hr), r = num(rest), m = num(max);
+  if (!h || !r || !m || m <= r) return null;
+  return ((h - r) / (m - r)) * 100;
+}
+/** The intensity zone of a %HRR (ACSM): 低 30–<40, 中 40–<60, 高 60–<90; below and above marked apart. */
+export function hrZone(pct) {
+  if (pct === null || pct === undefined) return null;
+  if (pct < 30) return { key: 'below', label: '很輕' };
+  if (pct < 40) return { key: 'low', label: '低' };
+  if (pct < 60) return { key: 'mid', label: '中' };
+  if (pct < 90) return { key: 'high', label: '高' };
+  return { key: 'over', label: '過高' };
+}
+/** The heart rate for a % of the reserve, rounded. */
+export function targetHr(rest, max, pct) {
+  const r = num(rest), m = num(max);
+  if (!r || !m || m <= r) return null;
+  return Math.round((m - r) * (pct / 100) + r);
+}
+/** 「低 99–107・中 108–125・高 126–152」 for a student, or '' when the age or the resting rate is missing. */
+export function zoneRanges(rest, max) {
+  const t = (p) => targetHr(rest, max, p);
+  if (!t(30)) return '';
+  return `低 ${t(30)}–${t(40) - 1}・中 ${t(40)}–${t(60) - 1}・高 ${t(60)}–${t(90) - 1}`;
+}
+/** 「120（52%・中）」 for a heart rate, or just the number when the zone cannot be worked out. */
+export function hrText(hr, rest, max) {
+  const h = num(hr);
+  if (!h) return '';
+  const pct = hrrPercent(h, rest, max);
+  const zone = hrZone(pct);
+  return zone ? `${h}（${Math.round(pct)}%・${zone.label}）` : String(h);
+}
+
+/** ACSM walking (or running) on a treadmill: METs from km/h and grade %. null for a bike or a missing speed. */
+export function cardioMet(row) {
+  if (!row || (row.machine || 'treadmill') !== 'treadmill') return null;
+  const kph = num(row.speed);
+  if (!kph) return null;
+  const s = (kph * 1000) / 60;
+  const g = (num(row.grade) || 0) / 100;
+  const vo2 = row.gait === 'run' ? 0.2 * s + 0.9 * s * g + 3.5 : 0.1 * s + 1.8 * s * g + 3.5;
+  return vo2 / 3.5;
+}
+/** A time in seconds as the teachers say it: 30 秒, 5 分, 2.5 分, 1 分 15 秒. */
+export function durText(sec) {
+  const s = Math.round(num(sec) || 0);
+  if (!s) return '';
+  if (s < 60) return `${s} 秒`;
+  if (s % 60 === 0) return `${s / 60} 分`;
+  if (s % 30 === 0) return `${s / 60} 分`;
+  return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+}
+export function cardioRows(cardio) {
+  return Array.isArray(cardio?.rows) ? cardio.rows : [];
+}
+export function hasCardio(session) {
+  return cardioRows(session?.cardio).some((r) => num(r.sec) || num(r.speed) || num(r.level) || num(r.hr));
+}
+/**
+ * Totals for the summary line, 過去紀錄 and the PDF: time, distance (treadmill), the time-weighted MET of the
+ * treadmill lines, and the lowest and highest heart rate written.
+ */
+export function cardioSummary(cardio) {
+  let sec = 0, km = 0, metSec = 0, metSum = 0;
+  const hrs = [];
+  const mainHrs = [];
+  for (const row of cardioRows(cardio)) {
+    const t = num(row.sec) || 0;
+    sec += t;
+    const kph = num(row.speed);
+    if ((row.machine || 'treadmill') === 'treadmill' && kph) km += kph * (t / 3600);
+    const met = cardioMet(row);
+    if (met && t) { metSec += t; metSum += met * t; }
+    hrs.push(...lineHeartRates(row));
+    if (row.phase === 'main') mainHrs.push(...lineHeartRates(row));
+  }
+  // 心跳恢復 (旻蔚): the highest rate of 訓練期 less the rate one minute after stopping.
+  const peak = mainHrs.length ? Math.max(...mainHrs) : hrs.length ? Math.max(...hrs) : null;
+  const after = num(cardio?.recoveryHr);
+  return {
+    sec,
+    km: Math.round(km * 100) / 100,
+    met: metSec ? metSum / metSec : null,
+    hrMin: hrs.length ? Math.min(...hrs) : null,
+    hrMax: hrs.length ? Math.max(...hrs) : null,
+    hrAvg: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null,
+    recovery: peak && after ? peak - after : null,
+  };
+}
+/** 「總共 25 分・1.9 km・平均 4.8 MET・心跳 98–132」. */
+export function cardioSummaryText(cardio) {
+  const s = cardioSummary(cardio);
+  return [
+    s.sec && `總共 ${durText(s.sec)}`,
+    s.km && `${s.km} km`,
+    s.met && `平均 ${s.met.toFixed(1)} MET`,
+    s.hrAvg && (s.hrMin === s.hrMax ? `心跳 ${s.hrMax}` : `平均心跳 ${s.hrAvg}・最高 ${s.hrMax}`),
+    s.recovery !== null && `1 分鐘心跳恢復 ${s.recovery}`,
+  ].filter(Boolean).join('・');
+}
+/** The short value under the 有氧 button: 「25 分・1.9 km」. */
+export function cardioShort(cardio) {
+  const s = cardioSummary(cardio);
+  return [s.sec && durText(s.sec), s.km && `${s.km} km`].filter(Boolean).join('・');
+}
+export function rpeScale(cardio) {
+  return Number(cardio?.scale) === 20 ? 20 : 10;
+}
+/** One line in words for 過去紀錄 and the PDF. */
+export function cardioRowText(row, { rest = null, max = null, scale = 10 } = {}) {
+  const bike = (row.machine || 'treadmill') === 'bike';
+  const met = cardioMet(row);
+  const bits = [
+    row.work === 'W' ? '運動' : row.work === 'R' ? '休息' : '',
+    bike ? (num(row.level) !== null ? `阻力 ${row.level}` : '') : num(row.speed) !== null ? `${row.gait === 'run' ? '跑' : '走'} ${row.speed} km/h` : '',
+    bike ? (num(row.rpm) ? `${row.rpm} RPM` : '') : num(row.grade) ? `坡度 ${row.grade}%` : '',
+    durText(row.sec),
+    met ? `${met.toFixed(2)} MET` : '',
+    num(row.hr) ? `心跳 ${hrText(row.hr, rest, max)}` : '',
+    (row.hrMore || []).filter((v) => num(v)).length ? `再量 ${(row.hrMore || []).filter((v) => num(v)).join('、')}` : '',
+    lineReading(row).text,
+    talkText(row),
+    num(row.rpe) !== null ? `RPE ${row.rpe}${scale === 20 ? '／20' : ''}` : '',
+    [...(row.notes || []), String(row.text || '').trim()].filter(Boolean).join('、'),
+  ];
+  return bits.filter(Boolean).join('・');
+}
+/** What was planned (copied from last time) and is now different, in words: 「原本 5 km/h・10 分」, or ''. */
+export function cardioPlanText(row) {
+  const plan = row?.plan;
+  if (!plan) return '';
+  const bike = (row.machine || 'treadmill') === 'bike';
+  const fields = bike ? [['level', (v) => `阻力 ${v}`], ['rpm', (v) => `${v} RPM`], ['sec', durText]]
+    : [['speed', (v) => `${v} km/h`], ['grade', (v) => `坡度 ${v}%`], ['sec', durText]];
+  const changed = fields.filter(([k]) => num(plan[k]) !== null && num(plan[k]) !== num(row[k]));
+  return changed.length ? `原本 ${changed.map(([k, f]) => f(plan[k])).join('・')}` : '';
+}
+
+const CARDIO_START = {
+  warm: { speed: 4, grade: 0, sec: 300 },
+  main: { speed: 5, grade: 3, sec: 600 },
+  cool: { speed: 3.5, grade: 0, sec: 300 },
+};
+/** A new line in a phase: the phase's last line again (without what the body said), or a usual start. */
+export function newCardioRow(cardio, phase, machine = 'treadmill') {
+  const same = cardioRows(cardio).filter((r) => r.phase === phase && (r.machine || 'treadmill') === machine && !r.work);
+  const last = same[same.length - 1];
+  const gait = [...cardioRows(cardio)].reverse().find((r) => r.gait)?.gait || 'walk';
+  const base = last ? { speed: last.speed, grade: last.grade, level: last.level, rpm: last.rpm, sec: last.sec, gait: last.gait }
+    : machine === 'bike' ? { level: 3, rpm: 60, sec: CARDIO_START[phase].sec } : { ...CARDIO_START[phase], gait };
+  return { id: newId('c'), phase, machine, ...base, hr: null, rpe: null, notes: [], text: '' };
+}
+/** 運動 30 秒＋休息 60 秒 × 8 回合 in one go: work and rest lines one after the other in 訓練期. */
+export function intervalRows({ workSec, restSec, rounds, workSpeed, restSpeed, grade = 0, gait = 'walk', machine = 'treadmill', workLevel = null, restLevel = null }) {
+  const n = Math.max(1, Math.min(30, Math.round(num(rounds) || 1)));
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const common = { phase: 'main', machine, grade: num(grade) || 0, gait, hr: null, rpe: null, notes: [], text: '' };
+    rows.push({ id: newId('c'), ...common, work: 'W', sec: num(workSec) || 30, speed: num(workSpeed), level: num(workLevel), round: i + 1 });
+    if (num(restSec)) rows.push({ id: newId('c'), ...common, work: 'R', sec: num(restSec), speed: num(restSpeed), level: num(restLevel), round: i + 1 });
+  }
+  return rows;
+}
+/** Last time's lines as today's plan (帶入上次): what was done becomes `plan`, the body's answers are left blank. */
+export function copyCardio(last) {
+  return {
+    scale: rpeScale(last),
+    rows: cardioRows(last).map((r) => {
+      const { hr, rpe, notes, text, plan, hrMore, sys, dia, spo2, talk, ...kept } = r;
+      return { ...kept, id: newId('c'), hr: null, rpe: null, notes: [], text: '',
+        plan: { speed: r.speed ?? null, grade: r.grade ?? null, sec: r.sec ?? null, level: r.level ?? null, rpm: r.rpm ?? null } };
+    }),
+  };
+}
+
+// 用藥 (2026-12-14 使用者: 乙型阻斷劑和常見心臟、血壓用藥都要提醒，也要提醒量血壓). Claude's list, sent to the
+// colleagues to confirm (docs/用藥提醒確認表單.html); written in Chinese or English, generic or brand, any case.
+export const HR_LOWERING_MEDS = ['乙型阻斷劑', 'β阻斷劑', 'beta阻斷劑', 'bisoprolol', 'concor', 'carvedilol', 'dilatrend',
+  'metoprolol', 'betaloc', 'atenolol', 'tenormin', 'propranolol', 'inderal', 'nebivolol', 'nebilet', 'labetalol',
+  'diltiazem', 'herbesser', 'verapamil', 'isoptin', 'ivabradine', 'coralan', 'digoxin', 'lanoxin', 'amiodarone', 'cordarone'];
+export const BP_MEDS = ['降血壓', '血壓藥', '利尿劑', '硝化甘油', 'amlodipine', 'norvasc', 'nifedipine', 'adalat',
+  'losartan', 'cozaar', 'valsartan', 'diovan', 'olmesartan', 'telmisartan', 'micardis', 'irbesartan', 'enalapril',
+  'ramipril', 'captopril', 'furosemide', 'lasix', 'hydrochlorothiazide', 'spironolactone', 'doxazosin', 'terazosin',
+  'isosorbide', 'nitroglycerin'];
+// Tapped in 學生資料 (brand names seen most in Taiwan, then the plain words for when the name is not known).
+export const COMMON_MEDS = ['Concor', 'Dilatrend', 'Betaloc', 'Inderal', 'Herbesser', 'Norvasc', 'Adalat', 'Cozaar',
+  'Diovan', 'Micardis', 'Lasix', '降血壓藥', '心臟藥', '降血糖藥'];
+/** The medicines written that lower the heart rate, and the other blood-pressure and heart medicines. */
+export function medsFlags(text) {
+  const lower = String(text || '').toLowerCase().replace(/\s+/g, '');
+  if (!lower || noneWritten(text)) return { slows: [], bp: [] };
+  const found = (list) => list.filter((m) => lower.includes(m.toLowerCase().replace(/\s+/g, '')));
+  const slows = found(HR_LOWERING_MEDS);
+  // 心臟藥 alone could be either: blood pressure is reminded, the heart-rate note stays off.
+  const bp = [...found(BP_MEDS), ...(lower.includes('心臟藥') ? ['心臟藥'] : [])];
+  return { slows, bp };
+}
+export function medsText(student) {
+  const text = String(student?.meds || '').trim();
+  return text && !noneWritten(text) ? text : '';
+}
+
+/** 有氧 for 過去紀錄: the totals, then each phase's lines in words. */
+export function cardioLines(cardio) {
+  if (!cardioRows(cardio).some((r) => num(r.sec) || num(r.speed) || num(r.level) || num(r.hr))) return [];
+  const opts = { rest: num(cardio.restHr), max: maxHr(num(cardio.age)), scale: rpeScale(cardio) };
+  const lines = [`有氧：${cardioSummaryText(cardio)}`];
+  for (const [phase, title] of CARDIO_PHASES) {
+    const rows = cardioRows(cardio).filter((r) => r.phase === phase);
+    if (!rows.length) continue;
+    lines.push(`${title}：${rows.map((r) => {
+      const plan = cardioPlanText(r);
+      return `${CARDIO_MACHINES[r.machine || 'treadmill']} ${cardioRowText(r, opts)}${plan ? `（${plan}）` : ''}`;
+    }).join('；')}`);
+  }
+  return lines;
+}
+
+/** 有氧 per class for 總覽 (v82, both teachers wanted to see the change): total minutes, km, average MET and heart rate. */
+export function cardioSeries(history) {
+  return [...(history || [])]
+    .filter((s) => s && s.status === 'done' && hasCardio(s))
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+    .map((s) => {
+      const t = cardioSummary(s.cardio);
+      return { date: s.date, min: Math.round((t.sec / 60) * 10) / 10, km: t.km ? Math.round(t.km * 100) / 100 : 0, met: t.met ? Math.round(t.met * 10) / 10 : 0, hr: t.hrAvg || 0 };
+    });
 }

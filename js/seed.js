@@ -128,6 +128,23 @@ const ALIASES = {
   臥推: ['Bench Press'], 滑輪下拉: ['Lat Pulldown'], 坐姿划船: ['Seated Row'], 肩推: ['Shoulder Press'], 側平舉: ['Lateral Raise'], 面拉: ['Face Pull'],
 };
 
+// Each built-in exercise's English name (2026-12-14, v79: 動作名稱用中文或英文). Claude's first list; the teacher edits them.
+const ENGLISH = {
+  深蹲: 'Squat', 高腳杯深蹲: 'Goblet Squat', 前蹲舉: 'Front Squat', 箱上深蹲: 'Box Squat', 硬舉: 'Deadlift', 羅馬尼亞硬舉: 'Romanian Deadlift',
+  相撲硬舉: 'Sumo Deadlift', 六角槓硬舉: 'Trap Bar Deadlift', 分腿蹲: 'Split Squat', 保加利亞分腿蹲: 'Bulgarian Split Squat', 弓箭步: 'Lunge',
+  後跨弓箭步: 'Reverse Lunge', 登階: 'Step-up', 腿推: 'Leg Press', 腿伸屈: 'Leg Extension', 腿彎舉: 'Leg Curl', 臀推: 'Hip Thrust',
+  橋式: 'Glute Bridge', 單腿橋式: 'Single-leg Glute Bridge', 提踵: 'Calf Raise', 側向弓箭步: 'Lateral Lunge', 蚌殼式: 'Clamshell',
+  臥推: 'Bench Press', 啞鈴臥推: 'Dumbbell Bench Press', 上斜臥推: 'Incline Bench Press', 上斜啞鈴臥推: 'Incline Dumbbell Press',
+  伏地挺身: 'Push-up', 夾胸機: 'Pec Deck', 繩索夾胸: 'Cable Fly',
+  滑輪下拉: 'Lat Pulldown', 引體向上: 'Pull-up', 輔助引體向上: 'Assisted Pull-up', 坐姿划船: 'Seated Row', 槓鈴划船: 'Barbell Row',
+  單臂啞鈴划船: 'Single-arm Dumbbell Row', 'TRX 划船': 'TRX Row', 直臂下拉: 'Straight-arm Pulldown', 背伸展: 'Back Extension',
+  肩推: 'Shoulder Press', 啞鈴肩推: 'Dumbbell Shoulder Press', 側平舉: 'Lateral Raise', 前平舉: 'Front Raise', 反向飛鳥: 'Reverse Fly',
+  面拉: 'Face Pull', 肩外旋: 'Shoulder External Rotation', 肩內旋: 'Shoulder Internal Rotation',
+  二頭彎舉: 'Biceps Curl', 錘式彎舉: 'Hammer Curl', 三頭下壓: 'Triceps Pushdown', 過頭三頭伸展: 'Overhead Triceps Extension',
+  棒式: 'Plank', 側棒式: 'Side Plank', 死蟲式: 'Dead Bug', 鳥狗式: 'Bird Dog', 捲腹: 'Crunch', 抗旋轉推舉: 'Pallof Press',
+  農夫走路: "Farmer's Carry", 懸吊抬腿: 'Hanging Leg Raise',
+};
+
 // 軀幹 was called 核心 until 2026-11-24. The ids keep the old word, so records made before still point at the same exercise.
 const ID_GROUP = { 軀幹: '核心' };
 const idOf = new Map(STRENGTH.flatMap(([group, names]) => names.map((name, index) => [name, `seed_${ID_GROUP[group] || group}_${index}`])));
@@ -138,6 +155,7 @@ const ALL_SEEDS = STRENGTH.flatMap(([group, names]) => names.map((name) => ({
   group,
   kind: 'strength',
   aliases: ALIASES[name] || [],
+  altName: ENGLISH[name] || '',
   alternatives: [],
   tags: tagsOf(name),
   updatedAt: 0,
@@ -149,6 +167,8 @@ export const SEED_DEFAULT_ALTS = new Map(ALL_SEEDS.map((exercise) => [exercise.i
 
 export const SEED_EXERCISES = ALL_SEEDS.filter((exercise) => !REMOVED.has(exercise.name));
 /** The built-in classification by exercise id. A stored copy the teacher has not re-classified takes these (store.js). */
+/** The built-in English names by exercise id; a stored copy without its own altName shows these (store.js). */
+export const SEED_ALT_NAMES = new Map(ALL_SEEDS.filter((exercise) => exercise.altName).map((exercise) => [exercise.id, exercise.altName]));
 export const SEED_TAGS = new Map(ALL_SEEDS.filter((exercise) => exercise.tags).map((exercise) => [exercise.id, exercise.tags]));
 /** Kept only so old records can still find their body part. Never offered in a list. */
 export const REMOVED_SEEDS = ALL_SEEDS.filter((exercise) => REMOVED.has(exercise.name)).map((exercise) => ({ ...exercise, deleted: true }));

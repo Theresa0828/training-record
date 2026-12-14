@@ -24,6 +24,9 @@ import { paramTile, paramChoice } from './param.js';
 import { swipeToDelete } from './swipe.js';
 import { assessmentSheet, editAssessment, latestSummary } from './assess.js';
 import { editProfileSheet } from './overview.js';
+import { shownName } from './names.js';
+import { openCardioSheet } from './cardio.js';
+import { hasCardio as planHasCardio, cardioSummaryText as planCardioText } from './core.js';
 
 const STATUS_LABEL = Object.fromEntries(PROBLEM_STATUS);
 
@@ -86,7 +89,7 @@ function copyToPartner(rows, partner) {
 function loadPlan(studentId, history) {
   const saved = myPlan(studentId);
   const fromHistory = () => (history.length ? rowsFromSession(history[0]) : []);
-  if (saved && !saved.used && (saved.rows?.length || saved.classGoal)) {
+  if (saved && !saved.used && (saved.rows?.length || saved.classGoal || saved.cardio?.rows?.length)) {
     const copy = JSON.parse(JSON.stringify(saved));
     // startingRows also writes an old Reformer bar the new way.
     copy.rows = copy.rows?.length ? startingRows(copy, []) : fromHistory();
@@ -337,7 +340,7 @@ export function planView({ studentId }) {
       h('div', { class: 'plan-row-head' },
         handle,
         h('span', { class: 'plan-no' }, String(index + 1)),
-        h('strong', { class: 'plan-row-title' }, row.name),
+        h('strong', { class: 'plan-row-title' }, shownName(row)),
         h('div', { class: 'plan-row-tools' },
           handoutButton(row.exerciseId),
           h('button', { type: 'button', class: 'btn swap-btn', 'aria-label': `換動作：${row.name}`, onclick: () => swapExercise(row, index) }, icon('swap')))),
@@ -426,6 +429,25 @@ export function planView({ studentId }) {
       area);
   }
 
+  /** 有氧 (2026-12-14, v82): planned like the exercises; in class the numbers come in as 原本 and the teacher writes what was done. */
+  function cardioCard() {
+    const text = h('p', { class: 'muted' });
+    const paint = () => {
+      text.textContent = planHasCardio({ cardio: plan.cardio }) ? planCardioText(plan.cardio) : '要做有氧才排，上課時會帶入';
+      text.className = planHasCardio({ cardio: plan.cardio }) ? 'plan-card-text' : 'muted';
+    };
+    paint();
+    const open = () => {
+      const draft = { date: '', cardio: plan.cardio };
+      const lastClass = store.all('sessions').filter((s) => s.studentId === studentId && planHasCardio(s)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      openCardioSheet({ session: draft, studentId, previous: lastClass, planning: true,
+        persist: () => { plan.cardio = draft.cardio; saveGoal(); paint(); } });
+    };
+    return h('section', { class: 'plan-card stack-sm' },
+      h('div', { class: 'plan-card-head' }, h('h2', { class: 'plan-card-title' }, '有氧'), editButton('排有氧', open)),
+      text);
+  }
+
   const editButton = (label, onclick) => h('button', { type: 'button', class: 'btn ghost plan-card-edit', 'aria-label': label, onclick }, icon('pencil'));
 
   /** The training goal with the latest summary under it, the two read together as on the profile. */
@@ -476,6 +498,7 @@ export function planView({ studentId }) {
         h('div', { class: 'plan-side' },
           pair && pairNote,
           classGoalCard(),
+          cardioCard(),
           (warnLine(student) || student.nextNotes) && h('section', { class: 'callout stack-sm plan-alert' },
             warnLine(student) && h('p', { class: 'contra' }, warnLine(student)),
             student.nextNotes && h('p', {}, `注意：${student.nextNotes}`)),
