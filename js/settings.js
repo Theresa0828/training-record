@@ -1,4 +1,4 @@
-import { APP_VERSION, CALENDAR_KINDS, guessCalendarKind, canDeleteStudent, misreadStudents } from './core.js';
+import { APP_VERSION, CALENDAR_KINDS, guessCalendarKind, canDeleteStudent, misreadStudents, madeOnText } from './core.js';
 import { h, button, holdButton, tabBar, confirmSheet, openSheet, refreshView, toast } from './dom.js';
 import * as store from './store.js';
 import { icon } from './icons.js';
@@ -179,14 +179,15 @@ function misreadSheet() {
       // replaceChildren would print "false"; drop the parts this list does not have.
       area.replaceChildren(...[
         clear.length > 0 && h('p', {}, '這些卡沒有上課紀錄，點一下可以取消不刪。'),
-        clear.length > 0 && h('div', { class: 'pick-grid' }, clear.map((student) => button(student.name, () => {
+        // Two cards of one name (two SONO) are told apart by the day each was made (v84).
+        clear.length > 0 && h('div', { class: 'pick-grid' }, clear.map((student) => button([h('span', {}, student.name), madeOnText(student.id) && h('small', { class: 'pick-sub' }, madeOnText(student.id))], () => {
           if (chosen.has(student.id)) chosen.delete(student.id); else chosen.add(student.id);
           draw();
         }, 'pick', { 'aria-pressed': chosen.has(student.id) ? 'true' : 'false' }))),
         keep.length > 0 && h('div', { class: 'stack-sm' },
           h('h3', {}, `有上課紀錄或寫過學生資料，不會刪（${keep.length}）`),
           h('p', { class: 'muted small' }, '打開這位學生，在學生資料用「這其實是舊學生」併到正確的學生。'),
-          h('ul', {}, keep.map((student) => h('li', {}, student.name)))),
+          h('ul', {}, keep.map((student) => h('li', {}, student.name, madeOnText(student.id) ? `（${madeOnText(student.id)}）` : '')))),
         clear.length > 0 && h('p', { class: 'muted small' }, '會一起藏起這些卡的負責老師和課表。30 天內可以在學生清單最下面的「最近刪除」復原。'),
         action].filter(Boolean));
     }

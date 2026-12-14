@@ -1639,6 +1639,8 @@ export function recordView({ studentId, kind, sessionId }) {
 
   // 禁忌 and 注意 from the profile, and this class's small goal (2026-11-26), which can change in 小目標與備註.
   const banner = h('div', { class: 'banner' });
+  // A long 禁忌・病史 shows two lines in class; a tap shows the rest (v84), so the exercise list keeps its room.
+  let warnOpen = false;
   function paintBanner() {
     const warn = warnLine(student) || student.nextNotes;
     const goal = String(session.classGoal || '').trim();
@@ -1646,11 +1648,21 @@ export function recordView({ studentId, kind, sessionId }) {
     const lastHomework = String(previous?.homework || '').trim().replace(/\n+/g, '、');
     banner.hidden = !warn && !goal && !lastHomework;
     banner.replaceChildren(icon(warn ? 'warn' : 'star'),
-      h('div', {},
-        warnLine(student) && h('p', {}, warnLine(student)),
-        student.nextNotes && h('p', {}, `注意：${student.nextNotes}`),
+      h('div', { class: 'banner-text' },
+        warn && h('div', { class: `banner-warn${warnOpen ? ' is-open' : ''}`, onclick: () => { if (banner.querySelector('.banner-more')) { warnOpen = !warnOpen; paintBanner(); } } },
+          warnLine(student) && h('p', {}, warnLine(student)),
+          student.nextNotes && h('p', {}, `注意：${student.nextNotes}`)),
         goal && h('p', { class: 'banner-goal' }, `小目標：${goal}`),
         lastHomework && h('p', { class: 'banner-homework' }, `上次回家功課：${lastHomework}`)));
+    const block = banner.querySelector('.banner-warn');
+    if (!block) return;
+    requestAnimationFrame(() => {
+      const long = warnOpen || block.scrollHeight > block.clientHeight + 2;
+      if (!long) return;
+      const more = h('button', { type: 'button', class: 'banner-more', 'aria-expanded': warnOpen ? 'true' : 'false', onclick: () => { warnOpen = !warnOpen; paintBanner(); } }, warnOpen ? '收起 ▴' : '看全部 ▾');
+      // On the right of the banner, so it takes no line of its own.
+      banner.append(more);
+    });
   }
   paintBanner();
 

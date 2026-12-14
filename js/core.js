@@ -163,6 +163,22 @@ export function newId(prefix = 'x') {
   return `${prefix}_${Date.now().toString(36)}${random}`;
 }
 
+/** When a record made by newId was made, read back from its id (v84); null for ids made otherwise (示範、內建). */
+export function idTime(id) {
+  const m = /^[a-z]+_([0-9a-z]{8})[0-9a-z]{6,8}$/.exec(String(id || ''));
+  if (!m) return null;
+  const ms = parseInt(m[1], 36);
+  return ms > Date.UTC(2025, 0, 1) && ms < Date.UTC(2100, 0, 1) ? ms : null;
+}
+
+/** 「12/03 建」 under a card's name, so two cards with the same name can be told apart (v84); '' when unknown. */
+export function madeOnText(id) {
+  const ms = idTime(id);
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} 建`;
+}
+
 export function dateKey(date = new Date()) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -221,8 +237,8 @@ const HONORIFICS = /(女士|先生|小姐|老師)$/;
 // A whole word that is only one of these is never the name, even when it comes first (VVIP 王小明).
 const NOTE_WORD = /^(會員|V?VIP|家屬|顧問|舊生|董事長|女士|先生|小姐|老師)$/i;
 const LATIN_WORD = /^[A-Za-z][A-Za-z.'’-]*$/;
-// Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal; a 討論會 (2026-12-03).
-const NO_CLASS = /可排|吃飯|討論會|\bSONO\b/i;
+// Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal; a 討論會 (2026-12-03), a 讀書會 (2026-12-14, v84).
+const NO_CLASS = /可排|吃飯|討論會|讀書會|\bSONO\b/i;
 const DASHES = /[-－—–]/g;
 // Marks and symbols are never part of a name (2026-12-07 the user: #王小明 is 王小明): #, *, !, ★, emoji…
 // Only what a real name may hold stays: letters, digits, the dot of 阿布·都拉, the dash and dot of Latin names.
@@ -2116,7 +2132,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v83';
+export const APP_VERSION = 'v84';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -3640,7 +3656,8 @@ function dayGap(from, to) {
  * - charge: on leave in the calendar, still booked in Trainge. daysLeft until Trainge charges; charged once past.
  * - missing: a class with no Trainge booking. stage 'before' from the day before, 'after' once the class has begun.
  * - extra: booked in Trainge, nothing in the calendar.
- * - moved: the same student the same day, at another time or with another teacher (timeDiff, teacherDiff).
+ * - moved: the same student the same day, at another time or with another teacher (timeDiff, teacherDiff);
+ *   or one day apart (dateDiff, traingeDate, v84).
  */
 export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00:00' }) {
   // A shared course (2026-12-11) is booked in Trainge under its owner (traingeAs), whoever teaches the class.
@@ -3690,6 +3707,13 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
     const t = seats.find((s) => !s.pair && s.date === b.date && sameTraingeName(b.student, s.student));
     if (t) link(b, t);
   }
+  // One day apart (v84): the calendar on the 9th and Trainge on the 10th are one class booked on the wrong day,
+  // so one slip 「日期不一樣」 instead of a missing booking and a stray one. Classes kept out of Trainge are left alone.
+  for (const b of mine) {
+    if (b.pair || b.change || b.noTrainge || b.clinic) continue;
+    const t = seats.find((s) => !s.pair && !s.spare && s.student && Math.abs(dayGap(b.date, s.date)) === 1 && sameTraingeName(b.student, s.student));
+    if (t) link(b, t);
+  }
   const items = [];
   const chargeItem = (b, t) => {
     const daysLeft = dayGap(today, addDays(b.date, TRAINGE_CHARGE_DAYS));
@@ -3702,11 +3726,13 @@ export function reconcileTrainge({ bookings = [], trainge = [], today, now = '00
     // 不約課 but still booked in Trainge (2026-12-11 the user: 要提醒): Trainge charges it, so the class given back is lost.
     if (t && (b.change || b.noTrainge)) { chargeItem(b, t); continue; }
     if (t) {
-      const timeDiff = t.time !== b.time;
+      const dateDiff = t.date !== b.date;
+      const timeDiff = dateDiff || t.time !== b.time;
       const teacherDiff = t.teacherId !== (b.traingeAs || b.teacherId);
       if (timeDiff || teacherDiff) {
         items.push({ kind: 'moved', teacherId: b.teacherId, student: b.student, date: b.date, time: b.time,
-          traingeTime: t.time, traingeTeacherId: t.teacherId, timeDiff, teacherDiff, key: `moved|${b.id}` });
+          traingeTime: t.time, traingeTeacherId: t.teacherId, timeDiff, teacherDiff, key: `moved|${b.id}`,
+          ...(dateDiff ? { dateDiff: true, traingeDate: t.date, begun: t.date < today || (t.date === today && t.time <= now) } : {}) });
       }
       continue;
     }
@@ -3733,6 +3759,7 @@ function traingeRank(item) {
   if (item.kind === 'charge') return item.charged ? 4 : item.daysLeft <= TRAINGE_RED_DAYS ? 0 : 3;
   if (item.kind === 'missing') return item.stage === 'after' ? 1 : 3;
   if (item.kind === 'extra') return item.begun || item.daysLeft <= TRAINGE_RED_DAYS ? 2 : 3;
+  if (item.kind === 'moved' && item.dateDiff && item.begun) return 2;
   return 3;
 }
 function compareTraingeItems(a, b) {
@@ -3762,6 +3789,11 @@ export function traingeItemText(item, nameOf = () => '') {
     return { tag: 'Trainge 有、日曆沒有', group: 'Trainge 有、日曆沒有', todo: '要上就寫進日曆，不上就到 Trainge 取消。', urgent: item.begun || item.daysLeft <= TRAINGE_RED_DAYS };
   }
   const teacher = nameOf(item.traingeTeacherId) || '別的老師';
+  if (item.dateDiff) {
+    const when = `${item.traingeDate.slice(5).replace('-', '/')} ${item.traingeTime}`;
+    return { tag: `日期不一樣（Trainge ${when}${item.teacherDiff ? `・${teacher}` : ''}）`, group: '時間或老師不一樣',
+      todo: '到 Trainge 改成和日曆同一天。', urgent: !!item.begun };
+  }
   const tag = item.timeDiff && item.teacherDiff ? `時間和老師都不一樣（Trainge ${item.traingeTime}・${teacher}）`
     : item.timeDiff ? `時間不一樣（Trainge ${item.traingeTime}）` : `老師不一樣（Trainge 寫${teacher}）`;
   return { tag, group: '時間或老師不一樣', todo: '到 Trainge 改成和日曆一樣。', urgent: false };
