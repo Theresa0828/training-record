@@ -703,7 +703,12 @@ export function repsUnit(row) {
 // list, to be confirmed. Each teacher can add their own of both (options 'wtool', 'wmuscle'), in Chinese and English.
 export const WARMUP_TOOLS = [
   { name: '滾筒', altName: 'Foam roller' }, { name: '按摩球', altName: 'Massage ball' }, { name: '徒手', altName: 'Bodyweight' },
+  // v86 (2026-12-14 使用者: 課前暖身和放鬆都加上動態伸展和靜態伸展).
+  { name: '動態伸展', altName: 'Dynamic stretch' }, { name: '靜態伸展', altName: 'Static stretch' },
 ];
+// Movements that are neither a tool nor a muscle (貓牛式, 死蟲…): none built in, each teacher adds their own (v86, 2026-12-14
+// 使用者: 其他可以新增動作), options of type 'wmove'. A movement is written on its own, without a tool.
+export const WARMUP_MOVES = [];
 export const WARMUP_MUSCLES = [
   { name: '頸部', altName: 'Neck' }, { name: '上斜方肌', altName: 'Upper trapezius' }, { name: '胸椎', altName: 'Thoracic spine' },
   { name: '胸大肌', altName: 'Pecs' }, { name: '背闊肌', altName: 'Lats' }, { name: '肩胛周圍', altName: 'Scapular muscles' },
@@ -714,10 +719,12 @@ export const WARMUP_MUSCLES = [
   { name: '足底', altName: 'Plantar fascia' },
 ];
 const WARMUP_JOIN = '・';
-/** The built-in tools or muscles, then the teacher's own (options of type 'wtool' or 'wmuscle'), without repeats. */
+const WARMUP_KINDS = { tool: ['wtool', WARMUP_TOOLS], muscle: ['wmuscle', WARMUP_MUSCLES], move: ['wmove', WARMUP_MOVES] };
+/** The option type a teacher's own tool, muscle or movement is saved as. */
+export const warmupOptionType = (kind) => WARMUP_KINDS[kind][0];
+/** The built-in tools, muscles or movements, then the teacher's own (options 'wtool', 'wmuscle', 'wmove'), without repeats. */
 export function warmupChoices(kind, options = []) {
-  const base = kind === 'tool' ? WARMUP_TOOLS : WARMUP_MUSCLES;
-  const type = kind === 'tool' ? 'wtool' : 'wmuscle';
+  const [type, base] = WARMUP_KINDS[kind];
   const seen = new Set(base.map((item) => item.name));
   const own = options.filter((o) => o && o.type === type && !o.deleted && String(o.name || '').trim())
     .map((o) => ({ id: o.id, name: String(o.name).trim(), altName: String(o.altName || '').trim(), own: true }))
@@ -735,10 +742,11 @@ export function splitWarmupItem(text) {
   return at > 0 ? { tool: value.slice(0, at), muscle: value.slice(at + 1), text: value } : { tool: '', muscle: '', text: value };
 }
 /** A line in the teacher's language (中文／英文／照寫的), looking each part up in the tools and muscles. */
-export function warmupItemIn(text, lang, tools = WARMUP_TOOLS, muscles = WARMUP_MUSCLES) {
+export function warmupItemIn(text, lang, tools = WARMUP_TOOLS, muscles = WARMUP_MUSCLES, moves = WARMUP_MOVES) {
   const { tool, muscle } = splitWarmupItem(text);
-  if (!lang || !tool) return String(text || '');
   const shown = (name, list) => exerciseNameIn(list.find((item) => item.name === name || item.altName === name) || { name }, lang);
+  if (!lang) return String(text || '');
+  if (!tool) return shown(String(text || ''), moves);
   return warmupItem(shown(tool, tools), shown(muscle, muscles));
 }
 /** What was ticked before ('before') or after ('after') the class. */
@@ -1255,7 +1263,7 @@ export function firstAdminId(staff) {
  * colleague's exercise brings its muscles along.
  */
 // 暖身・放鬆 tools and muscles a teacher adds are theirs too (v85).
-export const PERSONAL_OPTION_TYPES = ['equipment', 'tag', 'prop', 'problem', 'wtool', 'wmuscle'];
+export const PERSONAL_OPTION_TYPES = ['equipment', 'tag', 'prop', 'problem', 'wtool', 'wmuscle', 'wmove'];
 
 export function optionOwner(option, staff) {
   return option.staffId || firstAdminId(staff);
@@ -2170,7 +2178,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v85';
+export const APP_VERSION = 'v86';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

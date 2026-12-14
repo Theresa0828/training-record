@@ -30,7 +30,7 @@ import { paramTile, sideMark } from './param.js';
 import { captureForExercise } from './photos.js';
 import { rowMedia } from './core.js';
 import { shownName, nameLang } from './names.js';
-import { exerciseNameIn, homeworkLine, addHomeworkLine, warmupChoices, warmupItem, splitWarmupItem, warmupItemIn, warmupList, toggleWarmup, warmupShort, cardioShort, hasCardio, copyCardio } from './core.js';
+import { exerciseNameIn, homeworkLine, addHomeworkLine, warmupChoices, warmupOptionType, warmupItem, splitWarmupItem, warmupItemIn, warmupList, toggleWarmup, warmupShort, cardioShort, hasCardio, copyCardio } from './core.js';
 import { openCardioSheet } from './cardio.js';
 import { editAssessment } from './assess.js';
 import { me, team, mine, myPlan, myPlanId, notMineClassView } from './team.js';
@@ -1538,12 +1538,16 @@ export function recordView({ studentId, kind, sessionId }) {
       const lastTool = (which) => [...warmupList(session, which)].reverse().map((t) => splitWarmupItem(t).tool).find(Boolean);
       const tools = () => warmupChoices('tool', store.all('options'));
       const muscles = () => warmupChoices('muscle', store.all('options'));
+      const moves = () => warmupChoices('move', store.all('options'));
+      const shownLine = (text) => warmupItemIn(text, lang, tools(), muscles(), moves());
+      const KIND_WORD = { tool: '工具', muscle: '肌群', move: '動作' };
+      const EXAMPLE = { tool: ['花生球', 'Peanut ball'], muscle: ['闊筋膜張肌', 'TFL'], move: ['貓牛式', 'Cat-cow'] };
       let tool = lastTool(part) || tools()[0].name;
 
-      const addOwn = (kind) => openSheet(kind === 'tool' ? '新增工具' : '新增肌群', (closeAdd) => {
+      const addOwn = (kind) => openSheet(`新增${KIND_WORD[kind]}`, (closeAdd) => {
         const isZh = (text) => /[\u3400-\u9fff]/.test(text || '');
-        const zh = h('input', { class: 'input', maxlength: 20, placeholder: kind === 'tool' ? '例如：花生球' : '例如：闊筋膜張肌', 'aria-label': '中文名稱' });
-        const en = h('input', { class: 'input', maxlength: 40, placeholder: kind === 'tool' ? '例如：Peanut ball' : '例如：TFL', 'aria-label': '英文名稱' });
+        const zh = h('input', { class: 'input', maxlength: 20, placeholder: `例如：${EXAMPLE[kind][0]}`, 'aria-label': '中文名稱' });
+        const en = h('input', { class: 'input', maxlength: 40, placeholder: `例如：${EXAMPLE[kind][1]}`, 'aria-label': '英文名稱' });
         const row = (text, input) => h('label', { class: 'tag-row' }, h('span', { class: 'finder-label' }, text), input);
         const rows = lang === 'en' ? [row('英文名稱', en), row('中文名稱', zh)] : [row('中文名稱', zh), row('英文名稱', en)];
         const warn = h('p', { class: 'muted small', role: 'status' });
@@ -1555,12 +1559,13 @@ export function recordView({ studentId, kind, sessionId }) {
           const name = a || b;
           const altName = a ? b : '';
           if (isZh(b) && !a) { warn.textContent = '中文寫在中文那一格。'; return; }
-          const list = kind === 'tool' ? tools() : muscles();
+          const list = { tool: tools, muscle: muscles, move: moves }[kind]();
           const same = list.find((item) => item.name === name || (altName && item.altName === altName));
-          if (!same) store.save('options', { id: newId('opt'), type: kind === 'tool' ? 'wtool' : 'wmuscle', name, ...(altName ? { altName } : {}) });
+          if (!same) store.save('options', { id: newId('opt'), type: warmupOptionType(kind), name, ...(altName ? { altName } : {}) });
           if (kind === 'tool') tool = (same || { name }).name;
           else {
-            const text = warmupItem(tool, (same || { name }).name);
+            // A new muscle is written with the tool picked; a new movement on its own.
+            const text = kind === 'move' ? (same || { name }).name : warmupItem(tool, (same || { name }).name);
             if (!warmupList(session, part).includes(text)) toggleWarmup(session, part, text);
             save();
           }
@@ -1580,14 +1585,14 @@ export function recordView({ studentId, kind, sessionId }) {
           }));
         // What is written for this part, in the teacher's language; a tap takes one away, with 復原.
         const picked = list.length
-          ? h('div', { class: 'chips warmup-picked', role: 'group', 'aria-label': '已記的' }, list.map((text) => button([h('span', {}, warmupItemIn(text, lang, tools(), muscles())), h('span', { 'aria-hidden': 'true' }, '✕')], () => {
+          ? h('div', { class: 'chips warmup-picked', role: 'group', 'aria-label': '已記的' }, list.map((text) => button([h('span', {}, shownLine(text)), h('span', { 'aria-hidden': 'true' }, '✕')], () => {
             const before = JSON.parse(JSON.stringify(session.warmup));
             toggleWarmup(session, part, text);
             save();
             draw();
-            toast(`拿掉了「${warmupItemIn(text, lang, tools(), muscles())}」`, { label: '復原', run: () => { session.warmup = before; save(); draw(); } });
+            toast(`拿掉了「${shownLine(text)}」`, { label: '復原', run: () => { session.warmup = before; save(); draw(); } });
           }, 'chip-btn', { 'aria-pressed': 'true', 'aria-label': `拿掉 ${text}` })))
-          : h('p', { class: 'muted' }, '先點工具，再點肌群；再點一次肌群就拿掉。');
+          : h('p', { class: 'muted' }, '先點工具或伸展，再點肌群；再點一次就拿掉。');
         const toolChips = h('div', { class: 'chips', role: 'group', 'aria-label': '工具' },
           ...tools().map((item) => button(label(item), () => { tool = item.name; draw(); }, 'chip-btn', { 'aria-pressed': item.name === tool ? 'true' : 'false' })),
           button('＋ 新增', () => addOwn('tool'), 'chip-btn ghost'));
@@ -1597,9 +1602,13 @@ export function recordView({ studentId, kind, sessionId }) {
             return button(label(item), () => { toggleWarmup(session, part, text); save(); draw(); }, 'chip-btn', { 'aria-pressed': list.includes(text) ? 'true' : 'false' });
           }),
           button('＋ 新增', () => addOwn('muscle'), 'chip-btn ghost'));
+        // ③ Movements of the teacher's own (貓牛式…), written on their own.
+        const moveChips = h('div', { class: 'chips', role: 'group', 'aria-label': '其他動作' },
+          ...moves().map((item) => button(label(item), () => { toggleWarmup(session, part, item.name); save(); draw(); }, 'chip-btn', { 'aria-pressed': list.includes(item.name) ? 'true' : 'false' })),
+          button('＋ 新增動作', () => addOwn('move'), 'chip-btn ghost'));
         const toolName = label(tools().find((item) => item.name === tool) || { name: tool });
         body.replaceChildren(...[
-          empty && !!last && button(`和上次一樣（${[...warmupList({ warmup: last }, 'before'), ...warmupList({ warmup: last }, 'after')].slice(0, 2).map((t) => warmupItemIn(t, lang, tools(), muscles())).join('、') || '備註'}…）`, () => {
+          empty && !!last && button(`和上次一樣（${[...warmupList({ warmup: last }, 'before'), ...warmupList({ warmup: last }, 'after')].slice(0, 2).map(shownLine).join('、') || '備註'}…）`, () => {
             session.warmup = JSON.parse(JSON.stringify({ before: [], after: [], note: '', ...last }));
             note.value = session.warmup.note || '';
             save();
@@ -1607,8 +1616,9 @@ export function recordView({ studentId, kind, sessionId }) {
           }, 'big'),
           partSwitch,
           picked,
-          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '① 工具'), toolChips),
-          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, `② 肌群（用${toolName}）`), muscleChips),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '① 工具・伸展'), toolChips),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, `② 肌群（${toolName}）`), muscleChips),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '③ 其他動作'), moveChips),
           h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '其他、備註'), note),
           button('完成', close, 'big primary')].filter(Boolean));
       };
