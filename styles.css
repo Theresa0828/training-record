@@ -1974,6 +1974,16 @@ textarea.letter-area { width: 100%; min-height: 200px; font-size: 13px; line-hei
 .cardio-rpe.is-borg .chip-btn { min-width: 40px; padding-inline: 6px; }
 .cardio-actions { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
 .cardio-interval { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 16px; }
+/* 有氧 boxes with two step sizes (±5, ±10 秒) need about 320px; two to a row on iPad mini, one on a phone (v85,
+   2026-12-14 回報: the boxes ran into each other on iPad mini). The steps may shrink a little before anything is cut. */
+.cardio .param-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.cardio .param-controls { min-width: 0; }
+.cardio .btn.param-step { flex: 0 1 56px; min-width: 44px; }
+.cardio .param-value { min-width: 0; }
+/* 暖身・放鬆 (v85): 課前／課後, what is written (tap ✕ to take away), then ① 工具 ② 肌群. */
+.warmup-parts { grid-template-columns: 1fr 1fr; }
+.warmup-picked .chip-btn, .warmup-picked .chip-btn[aria-pressed="true"] { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 500; }
+.warmup-picked .chip-btn span[aria-hidden] { font-size: 13px; opacity: .8; }
 .cardio-summary { font-size: 20px; font-weight: 700; }
 .cl-reading { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
 .cl-reading.is-alert, .cardio-reading.is-alert .cardio-reading-value, .cardio-reading-flag { color: var(--alert); }

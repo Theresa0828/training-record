@@ -698,12 +698,49 @@ export function repsUnit(row) {
  * One line of 回家功課 from a row of today's class (2026-12-14, v80: a teacher wished for homework in 回報使用問題):
  * 「橋式 3 組 × 10 下」. The reps are the last set done, else the plan.
  */
-// 暖身、放鬆 (2026-12-14 使用者: 上課前後的徒手暖身、滾筒放鬆不知道記在哪裡). One tap each; anything else is written in
-// the note. The lists are Claude's, to be confirmed by the user.
-export const WARMUP_BEFORE = ['滾筒 胸椎', '滾筒 臀部', '滾筒 大腿前側', '滾筒 大腿外側', '滾筒 小腿', '貓牛式', '死蟲',
-  '臀橋', '髖關節繞圈', '肩胛活動', '動態伸展', '呼吸練習'];
-export const WARMUP_AFTER = ['滾筒 背部', '滾筒 臀部', '滾筒 大腿外側', '伸展 大腿前側', '伸展 大腿後側', '伸展 臀部',
-  '伸展 小腿', '伸展 胸', '伸展 髖屈肌', '筋膜球', '呼吸放鬆'];
+// 暖身、放鬆 (2026-12-14 使用者: 上課前後的徒手暖身、滾筒放鬆不知道記在哪裡). v85 (2026-12-14 回報「現在這樣的預設不實用」):
+// pick a tool, then the muscles, making lines like 「滾筒・股四頭肌」. Tools are the user's three; the muscles are Claude's
+// list, to be confirmed. Each teacher can add their own of both (options 'wtool', 'wmuscle'), in Chinese and English.
+export const WARMUP_TOOLS = [
+  { name: '滾筒', altName: 'Foam roller' }, { name: '按摩球', altName: 'Massage ball' }, { name: '徒手', altName: 'Bodyweight' },
+];
+export const WARMUP_MUSCLES = [
+  { name: '頸部', altName: 'Neck' }, { name: '上斜方肌', altName: 'Upper trapezius' }, { name: '胸椎', altName: 'Thoracic spine' },
+  { name: '胸大肌', altName: 'Pecs' }, { name: '背闊肌', altName: 'Lats' }, { name: '肩胛周圍', altName: 'Scapular muscles' },
+  { name: '旋轉肌袖', altName: 'Rotator cuff' }, { name: '前臂', altName: 'Forearm' }, { name: '下背', altName: 'Lower back' },
+  { name: '臀大肌', altName: 'Glute max' }, { name: '臀中肌', altName: 'Glute med' }, { name: '梨狀肌', altName: 'Piriformis' },
+  { name: '髖屈肌', altName: 'Hip flexors' }, { name: '內收肌', altName: 'Adductors' }, { name: '股四頭肌', altName: 'Quads' },
+  { name: '腿後肌', altName: 'Hamstrings' }, { name: '髂脛束', altName: 'IT band' }, { name: '小腿', altName: 'Calves' },
+  { name: '足底', altName: 'Plantar fascia' },
+];
+const WARMUP_JOIN = '・';
+/** The built-in tools or muscles, then the teacher's own (options of type 'wtool' or 'wmuscle'), without repeats. */
+export function warmupChoices(kind, options = []) {
+  const base = kind === 'tool' ? WARMUP_TOOLS : WARMUP_MUSCLES;
+  const type = kind === 'tool' ? 'wtool' : 'wmuscle';
+  const seen = new Set(base.map((item) => item.name));
+  const own = options.filter((o) => o && o.type === type && !o.deleted && String(o.name || '').trim())
+    .map((o) => ({ id: o.id, name: String(o.name).trim(), altName: String(o.altName || '').trim(), own: true }))
+    .filter((item) => !seen.has(item.name) && seen.add(item.name));
+  return [...base, ...own];
+}
+/** One line: 「滾筒・股四頭肌」. Stored in Chinese (or as written), so older copies and the PDF read it as it is. */
+export function warmupItem(tool, muscle) {
+  return [tool, muscle].map((part) => String(part || '').trim()).filter(Boolean).join(WARMUP_JOIN);
+}
+/** A line back into its tool and muscle; an older line like 「貓牛式」 is all muscle-less text: { tool: '', muscle: '', text }. */
+export function splitWarmupItem(text) {
+  const value = String(text || '');
+  const at = value.indexOf(WARMUP_JOIN);
+  return at > 0 ? { tool: value.slice(0, at), muscle: value.slice(at + 1), text: value } : { tool: '', muscle: '', text: value };
+}
+/** A line in the teacher's language (中文／英文／照寫的), looking each part up in the tools and muscles. */
+export function warmupItemIn(text, lang, tools = WARMUP_TOOLS, muscles = WARMUP_MUSCLES) {
+  const { tool, muscle } = splitWarmupItem(text);
+  if (!lang || !tool) return String(text || '');
+  const shown = (name, list) => exerciseNameIn(list.find((item) => item.name === name || item.altName === name) || { name }, lang);
+  return warmupItem(shown(tool, tools), shown(muscle, muscles));
+}
 /** What was ticked before ('before') or after ('after') the class. */
 export function warmupList(session, part) {
   const list = session?.warmup?.[part];
@@ -1217,7 +1254,8 @@ export function firstAdminId(staff) {
  * adds carries their `staffId`; ones from before colleagues are the first admin's. Muscles stay shared, since a
  * colleague's exercise brings its muscles along.
  */
-export const PERSONAL_OPTION_TYPES = ['equipment', 'tag', 'prop', 'problem'];
+// 暖身・放鬆 tools and muscles a teacher adds are theirs too (v85).
+export const PERSONAL_OPTION_TYPES = ['equipment', 'tag', 'prop', 'problem', 'wtool', 'wmuscle'];
 
 export function optionOwner(option, staff) {
   return option.staffId || firstAdminId(staff);
@@ -2132,7 +2170,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v84';
+export const APP_VERSION = 'v85';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];

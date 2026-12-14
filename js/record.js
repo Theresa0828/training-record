@@ -29,8 +29,8 @@ import { equipmentControl } from './equipment.js';
 import { paramTile, sideMark } from './param.js';
 import { captureForExercise } from './photos.js';
 import { rowMedia } from './core.js';
-import { shownName } from './names.js';
-import { homeworkLine, addHomeworkLine, WARMUP_BEFORE, WARMUP_AFTER, warmupList, toggleWarmup, warmupShort, cardioShort, hasCardio, copyCardio } from './core.js';
+import { shownName, nameLang } from './names.js';
+import { exerciseNameIn, homeworkLine, addHomeworkLine, warmupChoices, warmupItem, splitWarmupItem, warmupItemIn, warmupList, toggleWarmup, warmupShort, cardioShort, hasCardio, copyCardio } from './core.js';
 import { openCardioSheet } from './cardio.js';
 import { editAssessment } from './assess.js';
 import { me, team, mine, myPlan, myPlanId, notMineClassView } from './team.js';
@@ -1517,42 +1517,98 @@ export function recordView({ studentId, kind, sessionId }) {
   }
 
   /** 暖身・放鬆 (2026-12-14): one tap per item before and after class, 和上次一樣 in one more, the rest in a note. */
+  // 暖身・放鬆 (v85, 2026-12-14 回報: 工具和肌群分開點): one part at a time, a tool, then the muscles; each tap of a muscle
+  // writes or takes away 「工具・肌群」. Tools and muscles of the teacher's own can be added in Chinese and English.
   function openWarmupSheet() {
     openSheet('暖身・放鬆', (close) => {
-      const body = h('div', { class: 'stack' });
+      const body = h('div', { class: 'stack warmup' });
       const save = () => { persist(); paintExtras(); };
       const last = previous && (warmupList(previous, 'before').length || warmupList(previous, 'after').length || previous.warmup?.note) ? previous.warmup : null;
-      const note = h('textarea', { class: 'input', placeholder: '其他、備註，例：跑步機 5 分鐘、滾筒 10 分鐘', 'aria-label': '暖身放鬆的其他項目和備註' });
+      const note = h('textarea', { class: 'input', placeholder: '其他、備註，例：跑步機 5 分鐘、呼吸練習', 'aria-label': '暖身放鬆的其他項目和備註' });
       note.value = session.warmup?.note || '';
       note.addEventListener('input', () => {
         session.warmup = { before: [], after: [], ...(session.warmup || {}), note: note.value };
         save();
       });
-      const group = (part, title, defaults) => {
-        // What this student did before stays offered even when it is not on the list (written by an older copy).
-        const extra = [...warmupList(session, part), ...(last ? warmupList({ warmup: last }, part) : [])].filter((n) => !defaults.includes(n));
-        const names = [...defaults, ...new Set(extra)];
-        const chips = names.map((name) => button(name, () => {
-          toggleWarmup(session, part, name);
-          paint();
-          save();
-        }, 'chip-btn'));
-        const paint = () => names.forEach((name, i) => chips[i].setAttribute('aria-pressed', warmupList(session, part).includes(name) ? 'true' : 'false'));
-        paint();
-        return h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, title), h('div', { class: 'chips warmup-chips', role: 'group', 'aria-label': title }, chips));
-      };
+      const PARTS = [['before', '課前暖身'], ['after', '課後放鬆']];
+      // After exercises are done the 放鬆 part is the likely one.
+      let part = warmupList(session, 'before').length && !warmupList(session, 'after').length && session.rows?.some((r) => r.sets?.some((x) => x.done)) ? 'after' : 'before';
+      const lang = nameLang();
+      const label = (item) => (lang ? exerciseNameIn(item, lang) : item.name);
+      const lastTool = (which) => [...warmupList(session, which)].reverse().map((t) => splitWarmupItem(t).tool).find(Boolean);
+      const tools = () => warmupChoices('tool', store.all('options'));
+      const muscles = () => warmupChoices('muscle', store.all('options'));
+      let tool = lastTool(part) || tools()[0].name;
+
+      const addOwn = (kind) => openSheet(kind === 'tool' ? '新增工具' : '新增肌群', (closeAdd) => {
+        const isZh = (text) => /[\u3400-\u9fff]/.test(text || '');
+        const zh = h('input', { class: 'input', maxlength: 20, placeholder: kind === 'tool' ? '例如：花生球' : '例如：闊筋膜張肌', 'aria-label': '中文名稱' });
+        const en = h('input', { class: 'input', maxlength: 40, placeholder: kind === 'tool' ? '例如：Peanut ball' : '例如：TFL', 'aria-label': '英文名稱' });
+        const row = (text, input) => h('label', { class: 'tag-row' }, h('span', { class: 'finder-label' }, text), input);
+        const rows = lang === 'en' ? [row('英文名稱', en), row('中文名稱', zh)] : [row('中文名稱', zh), row('英文名稱', en)];
+        const warn = h('p', { class: 'muted small', role: 'status' });
+        const done = () => {
+          const a = zh.value.trim();
+          const b = en.value.trim();
+          if (!a && !b) { warn.textContent = '寫一個名稱再按好。'; return; }
+          // Chinese first when there is one, so the line reads the same on every copy and in the PDF.
+          const name = a || b;
+          const altName = a ? b : '';
+          if (isZh(b) && !a) { warn.textContent = '中文寫在中文那一格。'; return; }
+          const list = kind === 'tool' ? tools() : muscles();
+          const same = list.find((item) => item.name === name || (altName && item.altName === altName));
+          if (!same) store.save('options', { id: newId('opt'), type: kind === 'tool' ? 'wtool' : 'wmuscle', name, ...(altName ? { altName } : {}) });
+          if (kind === 'tool') tool = (same || { name }).name;
+          else {
+            const text = warmupItem(tool, (same || { name }).name);
+            if (!warmupList(session, part).includes(text)) toggleWarmup(session, part, text);
+            save();
+          }
+          closeAdd();
+          draw();
+        };
+        return h('div', { class: 'stack' }, ...rows, h('p', { class: 'stepper-label' }, '填一個就可以；只有你自己看得到。'), warn, button('加進去', done, 'big primary'));
+      });
+
       const draw = () => {
+        const list = warmupList(session, part);
         const empty = !warmupList(session, 'before').length && !warmupList(session, 'after').length && !String(session.warmup?.note || '').trim();
+        const partSwitch = h('div', { class: 'segmented warmup-parts', role: 'group', 'aria-label': '課前或課後' },
+          PARTS.map(([key, title]) => {
+            const n = warmupList(session, key).length;
+            return button(`${title}${n ? ` ${n}` : ''}`, () => { part = key; tool = lastTool(key) || tool; draw(); }, 'chip-btn', { 'aria-pressed': key === part ? 'true' : 'false' });
+          }));
+        // What is written for this part, in the teacher's language; a tap takes one away, with 復原.
+        const picked = list.length
+          ? h('div', { class: 'chips warmup-picked', role: 'group', 'aria-label': '已記的' }, list.map((text) => button([h('span', {}, warmupItemIn(text, lang, tools(), muscles())), h('span', { 'aria-hidden': 'true' }, '✕')], () => {
+            const before = JSON.parse(JSON.stringify(session.warmup));
+            toggleWarmup(session, part, text);
+            save();
+            draw();
+            toast(`拿掉了「${warmupItemIn(text, lang, tools(), muscles())}」`, { label: '復原', run: () => { session.warmup = before; save(); draw(); } });
+          }, 'chip-btn', { 'aria-pressed': 'true', 'aria-label': `拿掉 ${text}` })))
+          : h('p', { class: 'muted' }, '先點工具，再點肌群；再點一次肌群就拿掉。');
+        const toolChips = h('div', { class: 'chips', role: 'group', 'aria-label': '工具' },
+          ...tools().map((item) => button(label(item), () => { tool = item.name; draw(); }, 'chip-btn', { 'aria-pressed': item.name === tool ? 'true' : 'false' })),
+          button('＋ 新增', () => addOwn('tool'), 'chip-btn ghost'));
+        const muscleChips = h('div', { class: 'chips', role: 'group', 'aria-label': '肌群' },
+          ...muscles().map((item) => {
+            const text = warmupItem(tool, item.name);
+            return button(label(item), () => { toggleWarmup(session, part, text); save(); draw(); }, 'chip-btn', { 'aria-pressed': list.includes(text) ? 'true' : 'false' });
+          }),
+          button('＋ 新增', () => addOwn('muscle'), 'chip-btn ghost'));
+        const toolName = label(tools().find((item) => item.name === tool) || { name: tool });
         body.replaceChildren(...[
-          h('p', { class: 'muted' }, '點一下記下，再點一下拿掉；改了會自動儲存。'),
-          empty && !!last && button(`和上次一樣（${[...warmupList({ warmup: last }, 'before'), ...warmupList({ warmup: last }, 'after')].slice(0, 3).join('、') || '備註'}…）`, () => {
+          empty && !!last && button(`和上次一樣（${[...warmupList({ warmup: last }, 'before'), ...warmupList({ warmup: last }, 'after')].slice(0, 2).map((t) => warmupItemIn(t, lang, tools(), muscles())).join('、') || '備註'}…）`, () => {
             session.warmup = JSON.parse(JSON.stringify({ before: [], after: [], note: '', ...last }));
             note.value = session.warmup.note || '';
             save();
             draw();
           }, 'big'),
-          group('before', '課前暖身', WARMUP_BEFORE),
-          group('after', '課後放鬆', WARMUP_AFTER),
+          partSwitch,
+          picked,
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '① 工具'), toolChips),
+          h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, `② 肌群（用${toolName}）`), muscleChips),
           h('div', { class: 'field' }, h('div', { class: 'stepper-label' }, '其他、備註'), note),
           button('完成', close, 'big primary')].filter(Boolean));
       };
