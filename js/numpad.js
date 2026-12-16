@@ -3,7 +3,8 @@ import { h, button, openSheet } from './dom.js';
 
 const MAX_VALUE = 999;
 
-export function numberSheet(title, value, unit, decimals, onDone) {
+// `max` (2026-12-16): the 出生年 box takes four digits; every other box stops at 999.
+export function numberSheet(title, value, unit, decimals, onDone, { max = MAX_VALUE } = {}) {
   openSheet(title, (close) => {
     let typed = '';
     const display = h('div', { class: 'numpad-value', role: 'status' });
@@ -14,7 +15,7 @@ export function numberSheet(title, value, unit, decimals, onDone) {
     const press = (key) => {
       if (key === '.' && (typed.includes('.') || !decimals)) return;
       const next = key === '.' && !typed ? '0.' : typed === '0' && key !== '.' ? key : typed + key;
-      if (next.length > 5 || Number(next) > MAX_VALUE) return;
+      if (next.length > 5 || Number(next) > max) return;
       typed = next;
       paint();
     };

@@ -42,9 +42,11 @@ export function paramTile({ name = '', label, iconName, value, text = String(val
   return h('div', { class: `param ${className}`.trim(), role: 'group', 'aria-label': label },
     h('div', { class: 'param-head' }, icon(iconName),
       // 次數｜秒數 in place of the name (2026-12-11): any exercise can count seconds; the picked one is the box's name.
+      // `words` (2026-12-16): the 有氧 time box switches 分｜秒 the same way, its name kept beside it (`withLabel`).
+      unitSwitch?.withLabel && h('span', {}, label),
       unitSwitch
-        ? h('span', { class: 'unit-switch', role: 'group', 'aria-label': `${name} 記次數或秒數`.trim() },
-          [['次數', false], ['秒數', true]].map(([word, timed]) => h('button', {
+        ? h('span', { class: 'unit-switch', role: 'group', 'aria-label': `${name} ${unitSwitch.aria || '記次數或秒數'}`.trim() },
+          (unitSwitch.words || [['次數', false], ['秒數', true]]).map(([word, timed]) => h('button', {
             type: 'button',
             class: 'unit-switch-btn',
             'aria-pressed': unitSwitch.timed === timed ? 'true' : 'false',

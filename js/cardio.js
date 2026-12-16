@@ -12,7 +12,7 @@ import { currentLogin } from './identity.js';
 import {
   CARDIO_PHASES, CARDIO_MACHINES, CARDIO_NOTES, RPE_SCALES, ageOn, maxHr, hrrPercent, hrZone, zoneRanges, cardioMet,
   cardioRows, cardioSummaryText, cardioPlanText, newCardioRow, intervalRows, copyCardio, rpeScale, medsFlags, medsText,
-  hasCardio, durText, dateKey, TALK_TEST, lineReading, cardioSummary,
+  hasCardio, durText, dateKey, TALK_TEST, lineReading, cardioSummary, cardioTimeUnit,
 } from './core.js';
 
 const scaleKey = () => `cardioScale:${currentLogin()?.id || ''}`;
@@ -33,6 +33,24 @@ function segmented(options, current, onPick, label) {
 }
 
 /** The line in a few words for the list: 「走 5 km/h・3%」「阻力 4・60 RPM」. */
+/**
+ * The time box with 分｜秒 in place of its name (2026-12-16). The number is always kept in seconds (`sec`);
+ * minutes step by half a minute and one, seconds by 5 and 10. `floor` is the fewest seconds allowed.
+ */
+function timeTile({ name = '', label = '時間', sec, unit, floor = 0, onSec, onUnit }) {
+  const min = unit === 'min';
+  // In minutes the least an interval line can be is half a minute, so the box never shows 0.1 分.
+  const keep = (s) => Math.max(min && floor ? Math.max(floor, 30) : floor, Math.round(s));
+  return paramTile({
+    name, label, iconName: 'clock',
+    value: min ? sec / 60 : sec, text: String(min ? round1(sec / 60) : sec), unit: min ? '分' : '秒',
+    steps: min ? [0.5, 1] : [5, 10], min: min ? (floor ? 0.5 : 0) : floor,
+    onStep: (d) => onSec(keep(min ? sec + d * 60 : sec + d)),
+    onTap: () => numberSheet(label, min ? round1(sec / 60) : sec || '', min ? '分' : '秒', min, (x) => onSec(keep(min ? x * 60 : x))),
+    unitSwitch: { withLabel: true, timed: min, aria: `${label}記分鐘或秒數`, words: [['分', true], ['秒', false]], onPick: (m) => onUnit(m ? 'min' : 'sec') },
+  });
+}
+
 function loadText(row) {
   if ((row.machine || 'treadmill') === 'bike') return [row.level !== null && row.level !== undefined ? `阻力 ${row.level}` : '', row.rpm ? `${row.rpm} RPM` : ''].filter(Boolean).join('・') || '飛輪';
   return [row.speed ? `${row.gait === 'run' ? '跑' : '走'} ${row.speed} km/h` : '', Number(row.grade) ? `${row.grade}%` : ''].filter(Boolean).join('・') || '跑步機';
@@ -101,7 +119,7 @@ export function openCardioSheet({ session, studentId, previous, persist, onChang
             onTap: () => numberSheet('出生年', student().birthYear || '', '', false, (v) => {
               if (v > 1900 && v <= new Date().getFullYear()) saveStudent({ birthYear: Math.round(v) });
               else toast('出生年寫 4 碼，例如 1965');
-            }) }),
+            }, { max: 9999 }) }),
           paramTile({ label: '安靜心跳', iconName: 'heart', value: Number(student().restHr) || 0, text: student().restHr ? String(student().restHr) : '—', unit: '下/分', steps: [1],
             onStep: (d) => saveStudent({ restHr: (Number(student().restHr) || 70) + d }),
             onTap: () => numberSheet('安靜心跳', student().restHr || '', '下/分', false, (v) => { if (v > 20 && v < 150) saveStudent({ restHr: Math.round(v) }); }) }));
@@ -179,15 +197,20 @@ export function openCardioSheet({ session, studentId, previous, persist, onChang
         workSpeed: lastWork?.speed ?? 8, restSpeed: lastRest?.speed ?? 4, workLevel: lastWork?.level ?? 8, restLevel: lastRest?.level ?? 2,
       };
       const grid = h('div', { class: 'param-grid' });
+      // Fixed when the form opens, so stepping 30 → 60 秒 does not turn the box into minutes under the finger.
+      const units = { workSec: cardioTimeUnit({ work: 'W', sec: v.workSec }), restSec: cardioTimeUnit({ work: 'R', sec: v.restSec }) };
       const tile = (label, key, iconName, unit, steps, decimals = false, min = 0) => paramTile({
         label, iconName, value: v[key], text: String(v[key]), unit, steps, min,
         onStep: (d) => { v[key] = Math.max(min, round1(v[key] + d)); paint(); },
         onTap: () => numberSheet(label, v[key], unit, decimals, (x) => { v[key] = Math.max(min, x); paint(); }),
       });
+      const timeOf = (key, label, floor) => timeTile({ label, sec: v[key], unit: units[key], floor,
+        onSec: (s) => { v[key] = s; paint(); },
+        onUnit: (u) => { units[key] = u; paint(); } });
       const paint = () => grid.replaceChildren(...[
-        tile('運動幾秒', 'workSec', 'clock', '秒', [5, 10], false, 5),
+        timeOf('workSec', '運動時間', 5),
         bike ? tile('運動阻力', 'workLevel', 'layers', '', [1]) : tile('運動速度', 'workSpeed', 'arrow', 'km/h', [0.5], true),
-        tile('休息幾秒', 'restSec', 'clock', '秒', [5, 10]),
+        timeOf('restSec', '休息時間', 0),
         bike ? tile('休息阻力', 'restLevel', 'layers', '', [1]) : tile('休息速度', 'restSpeed', 'arrow', 'km/h', [0.5], true),
         !bike && tile('坡度', 'grade', 'up', '%', [1]),
         tile('回合', 'rounds', 'repeat', '次', [1], false, 1)].filter(Boolean));
@@ -198,6 +221,8 @@ export function openCardioSheet({ session, studentId, previous, persist, onChang
         button('建立間歇', () => {
           const gait = [...list].reverse().find((r) => r.gait)?.gait || 'walk';
           const made = intervalRows({ ...v, gait, machine });
+          // A unit the teacher switched here stays on the lines it made.
+          for (const r of made) r.secUnit = units[r.work === 'W' ? 'workSec' : 'restSec'];
           ensure().rows.push(...made);
           selectedId = made[0].id;
           showInterval = false;
@@ -217,14 +242,10 @@ export function openCardioSheet({ session, studentId, previous, persist, onChang
         onStep: (d) => change(() => { row[field] = Math.max(min, round1((Number(row[field]) || 0) + d)); }),
         onTap: () => numberSheet(label, row[field] ?? '', unit, decimals, (x) => change(() => { row[field] = Math.max(min, x); })),
       });
-      // Interval lines count seconds; the others minutes, by half a minute.
-      const time = row.work
-        ? paramTile({ name, label: '時間', iconName: 'clock', value: row.sec || 0, text: String(row.sec || 0), unit: '秒', steps: [5, 10], min: 5,
-          onStep: (d) => change(() => { row.sec = Math.max(5, (row.sec || 0) + d); }),
-          onTap: () => numberSheet('時間', row.sec || '', '秒', false, (x) => change(() => { row.sec = Math.max(5, Math.round(x)); })) })
-        : paramTile({ name, label: '時間', iconName: 'clock', value: (row.sec || 0) / 60, text: String(round1((row.sec || 0) / 60)), unit: '分', steps: [0.5, 1], min: 0,
-          onStep: (d) => change(() => { row.sec = Math.max(0, Math.round(((row.sec || 0) / 60 + d) * 60)); }),
-          onTap: () => numberSheet('時間', round1((row.sec || 0) / 60), '分', true, (x) => change(() => { row.sec = Math.round(x * 60); })) });
+      const time = timeTile({ name, sec: row.sec || 0, unit: cardioTimeUnit(row), floor: row.work ? 5 : 0,
+        // The unit shown is kept once the time is changed, so the box does not switch while it is being used.
+        onSec: (s) => change(() => { row.secUnit = cardioTimeUnit(row); row.sec = s; }),
+        onUnit: (u) => change(() => { row.secUnit = u; }) });
       const zone = zoneOf(row.hr);
       const hrTile = paramTile({ name, label: '心跳', iconName: 'heart', value: Number(row.hr) || 0, text: row.hr ? String(row.hr) : '—', unit: '下/分', steps: [5], min: 0,
         onStep: (d) => change(() => { row.hr = Math.max(0, (Number(row.hr) || Number(student().restHr) || 70) + d); }),

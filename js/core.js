@@ -2178,7 +2178,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v86';
+export const APP_VERSION = 'v87';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
@@ -4617,6 +4617,19 @@ export function newCardioRow(cardio, phase, machine = 'treadmill') {
   return { id: newId('c'), phase, machine, ...base, hr: null, rpe: null, notes: [], text: '' };
 }
 /** 運動 30 秒＋休息 60 秒 × 8 回合 in one go: work and rest lines one after the other in 訓練期. */
+/**
+ * Minutes or seconds in a 有氧 line's time box (2026-12-16, a teacher asked for minutes).
+ * The line keeps `sec` either way; `secUnit` is only how the box shows it. The teacher's own pick wins;
+ * otherwise plain lines are minutes and interval lines are minutes from a whole or half minute up (60, 90 秒),
+ * seconds below that (30 秒) so a number like 0.8 分 never shows.
+ */
+export function cardioTimeUnit(row) {
+  if (row?.secUnit === 'min' || row?.secUnit === 'sec') return row.secUnit;
+  if (!row?.work) return 'min';
+  const s = num(row.sec) || 0;
+  return s >= 60 && s % 30 === 0 ? 'min' : 'sec';
+}
+
 export function intervalRows({ workSec, restSec, rounds, workSpeed, restSpeed, grade = 0, gait = 'walk', machine = 'treadmill', workLevel = null, restLevel = null }) {
   const n = Math.max(1, Math.min(30, Math.round(num(rounds) || 1)));
   const rows = [];
