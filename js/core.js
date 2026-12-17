@@ -237,6 +237,14 @@ const HONORIFICS = /(女士|先生|小姐|老師)$/;
 // A whole word that is only one of these is never the name, even when it comes first (VVIP 王小明).
 const NOTE_WORD = /^(會員|V?VIP|家屬|顧問|舊生|董事長|女士|先生|小姐|老師)$/i;
 const LATIN_WORD = /^[A-Za-z][A-Za-z.'’-]*$/;
+// 2026-12-17 (v88, a colleague's 預約診 booking never showed): a foreign student's full name in capitals ran past the
+// 12 characters a Chinese name may have, and the whole booking was dropped. A name that starts with a capital may be
+// up to 40 characters; only capitalized words join it, so lowercase English after it is a note (Amy Chen lower back).
+// One capitalized word followed by lowercase ones reads as a phrase (Lunch break), not a name.
+const LATIN_NAME_MAX = 40;
+// A price is never the name nor a birthday ($3000, NT$1500, 1500元), and after a comma only a birthday counts.
+const MONEY = /^(?:NT\$?|[$＄])\s*[\d,.]+|^[\d,.]+元$/i;
+const NOTE_AFTER = /[,，;；]/;
 // Titles that are no class at all (2026-12-02): an open slot, the SONO machine, a meal; a 討論會 (2026-12-03), a 讀書會 (2026-12-14, v84).
 const NO_CLASS = /可排|吃飯|討論會|讀書會|\bSONO\b/i;
 const DASHES = /[-－—–]/g;
@@ -305,7 +313,11 @@ function parseTitlePerson(part) {
     const leave = notes.map((note) => note.trim()).find((note) => note && LEAVE_ONLY.test(note));
     if (leave) change = leaveReason(leave);
   }
-  const words = text.split(/[\s　]+/).map(cleanWord).filter(Boolean);
+  const wordsOf = (part) => part.split(/[\s　]+/).filter((word) => !MONEY.test(word)).map(cleanWord).filter(Boolean);
+  // After a comma only a birthday still counts (王小明，0828); the rest is a note.
+  const [head, ...afterComma] = text.split(NOTE_AFTER);
+  const words = wordsOf(head);
+  const later = wordsOf(afterComma.join(' '));
   while (words.length > 1 && NOTE_WORD.test(words[0])) words.shift();
   // Leave written after the name with a space (王小明 特休, 王小明 事假) is the change, not a note to drop.
   if (!change) {
@@ -314,7 +326,13 @@ function parseTitlePerson(part) {
   }
   if (!words.length) return null;
   let name = words.shift();
-  while (LATIN_WORD.test(name.split(' ').pop()) && words.length && LATIN_WORD.test(words[0]) && !/^v?vip$/i.test(words[0])) name += ` ${words.shift()}`;
+  const capital = LATIN_WORD.test(name) && /^[A-Z]/.test(name);
+  let phrase = false;
+  while (LATIN_WORD.test(name.split(' ').pop()) && words.length && LATIN_WORD.test(words[0]) && !/^v?vip$/i.test(words[0])) {
+    if (capital && !/^[A-Z]/.test(words[0])) { phrase = !name.includes(' '); break; }
+    name += ` ${words.shift()}`;
+  }
+  if (phrase) return null;
   let birthday = '';
   for (;;) {
     const stuck = name.match(/^(.+?)(\d{4})$/);
@@ -325,8 +343,8 @@ function parseTitlePerson(part) {
     if (shorter !== name && shorter.length >= 2) { name = shorter; continue; }
     break;
   }
-  if (!birthday) birthday = words.find((word) => /^\d{4}$/.test(word)) || '';
-  if (!name || name.length > 12 || LEAVE_ONLY.test(name)) return null;
+  if (!birthday) birthday = [...words, ...later].find((word) => /^\d{4}$/.test(word)) || '';
+  if (!name || name.length > (capital ? LATIN_NAME_MAX : 12) || LEAVE_ONLY.test(name)) return null;
   return { student: name, birthday, change, ...(noTrainge ? { noTrainge: true } : {}) };
 }
 
@@ -2178,7 +2196,7 @@ export function planHandoutImport(file, active, getById) {
 }
 
 /** The release on screen in 設定. Must match VERSION in sw.js (a test checks). */
-export const APP_VERSION = 'v87';
+export const APP_VERSION = 'v88';
 
 // How Pilates exercises are classified, so the right one can be found in a few taps.
 export const PILATES_REGIONS = ['下肢', '核心', '脊椎', '肩臂', '全身'];
